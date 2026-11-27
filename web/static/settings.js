@@ -766,14 +766,17 @@
       const vertical = h("input", { type: "checkbox", checked: draft.lettering.vertical !== false });
       vertical.addEventListener("change", () => { draft.lettering.vertical = vertical.checked; });
 
-      ctx.view(h("div", { class: "stack t2c-page" },
-        h("h1", { class: "t2c-title" }, "設定"),
-        h("p", { class: "muted" }, "這裡改的是工具自己的 config.json（不進版控）。金鑰不會寫進任何檔案：先讀環境變數，沒有再讀系統金鑰庫（服務 " + service() + "）。"),
-        h("p", { class: "muted" }, RESTART_HINT),
-        note,
+      const TAB_KEY = "settings.tab";
+      const TABS = [
+        ["ai", "AI 與環境"],
+        ["comfy", "ComfyUI 出圖"],
+        ["general", "嵌字與標籤"],
+      ];
+      let activeTab = FE.store.get(TAB_KEY, "ai");
+      if (!TABS.some(([k]) => k === activeTab)) activeTab = "ai";
 
+      const paneAi = h("div", { class: "stack" },
         envCard(),
-
         h("section", { class: "card stack" },
           h("h2", { class: "card-title" }, "語言模型（provider）"),
           h("div", { class: "row t2c-tight" }, h("span", {}, "預設 provider："), defaultSelect,
@@ -784,7 +787,12 @@
           addProviderRow(),
           h("p", { class: "muted t2c-small" }, "「測試連線」按了才打一次 API，不會寫檔；金鑰只會存進系統金鑰庫（服務 " + service() + "、帳號＝provider id），不寫進任何檔案。環境變數優先於系統金鑰庫：key_env 有設就用它。"),
           canStore ? null : h("div", { class: "alert alert-warn" }, KEYRING_HINT)),
+        h("section", { class: "card stack" },
+          h("h2", { class: "card-title" }, "金鑰來源（唯讀）"),
+          keysHost,
+          h("p", { class: "muted t2c-small" }, "環境變數優先於系統金鑰庫：key_env 有設就用它，沒有才去讀系統金鑰庫（服務 " + service() + "、帳號＝provider id）。這裡不寫金鑰，也不顯示金鑰內容。")));
 
+      const paneComfy = h("div", { class: "stack" },
         h("section", { class: "card stack" },
           h("h2", { class: "card-title" }, "ComfyUI"),
           h("div", { class: "row t2c-tight" }, h("span", {}, "位址："),
@@ -794,8 +802,9 @@
           comfyStatus(),
           listsHost,
           cardsHost,
-          jsonDetails),
+          jsonDetails));
 
+      const paneGeneral = h("div", { class: "stack" },
         h("section", { class: "card stack" },
           h("h2", { class: "card-title" }, "嵌字"),
           h("div", { class: "row t2c-tight" },
@@ -806,7 +815,6 @@
           ["dialogue_font", "shout_font", "narration_font", "sfx_font"].map((key) => h("div", { class: "row t2c-tight" },
             h("span", {}, key + "："),
             text(draft.lettering[key], (v) => { draft.lettering[key] = v; }, { style: "width:min(520px,100%)" })))),
-
         h("section", { class: "card stack" },
           h("h2", { class: "card-title" }, "標籤補全（TagComplete）"),
           h("p", { class: "muted t2c-small" }, "在視覺聖經分段、ComfyUI 負向提示詞等欄位打英文前綴、別名、@畫師或中文時，自動跳出 Danbooru 標籤補全。"),
@@ -821,17 +829,40 @@
             const ok = !!(res.tag_csv || res.tag_zh_csv);
             return h("p", { class: ok ? "t2c-small" : "muted t2c-small" }, ok
               ? "✓ 已啟用：" + [res.tag_csv ? "英文表" : "", res.tag_zh_csv ? "中文表" : ""].filter(Boolean).join(" ＋ ")
-              : "尚未偵測到標籤 CSV（填入路徑並按最下方「儲存」後即可啟用自動補全）。");
-          })()),
+              : "尚未偵測到標籤 CSV（填入路徑並按上方「儲存」後即可啟用自動補全）。");
+          })()));
 
-        h("section", { class: "card stack" },
-          h("h2", { class: "card-title" }, "金鑰來源（唯讀）"),
-          keysHost,
-          h("p", { class: "muted t2c-small" }, "環境變數優先於系統金鑰庫：key_env 有設就用它，沒有才去讀系統金鑰庫（服務 " + service() + "、帳號＝provider id）。這裡不寫金鑰，也不顯示金鑰內容。")),
+      const panes = { ai: paneAi, comfy: paneComfy, general: paneGeneral };
+      const tabBtns = {};
+      const selectTab = (key) => {
+        activeTab = key;
+        FE.store.set(TAB_KEY, key);
+        for (const [k] of TABS) {
+          panes[k].hidden = k !== key;
+          tabBtns[k].className = "t2c-tab" + (k === key ? " is-active" : "");
+          tabBtns[k].setAttribute("aria-selected", k === key ? "true" : "false");
+        }
+      };
+      const tabBar = h("div", { class: "t2c-tabs", role: "tablist" }, TABS.map(([k, label]) => {
+        const btn = h("button", { class: "t2c-tab", type: "button", role: "tab", onclick: () => selectTab(k) }, label);
+        tabBtns[k] = btn;
+        return btn;
+      }));
+      selectTab(activeTab);
 
-        h("div", { class: "row" },
-          h("button", { class: "btn btn-primary", type: "button", onclick: () => save() }, "儲存"),
-          h("button", { class: "btn", type: "button", onclick: () => FE.route() }, "放棄修改"))));
+      const stickyHead = h("div", { class: "t2c-sticky-head" },
+        h("h1", { class: "t2c-title grow", style: "margin:0" }, "設定"),
+        h("button", { class: "btn btn-sm", type: "button", onclick: () => FE.route() }, "放棄修改"),
+        h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: () => save() }, "儲存"));
+
+      ctx.view(h("div", { class: "stack t2c-page" },
+        stickyHead,
+        h("p", { class: "muted t2c-small" }, "這裡改的是工具自己的 config.json（不進版控）。金鑰先讀環境變數，沒有再讀系統金鑰庫（服務 " + service() + "）。" + RESTART_HINT),
+        note,
+        tabBar,
+        paneAi,
+        paneComfy,
+        paneGeneral));
     }
 
     let loaded;
