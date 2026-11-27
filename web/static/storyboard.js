@@ -113,6 +113,8 @@
       issuesEl,
       h("div", { class: "sb-wrap" }, tablesEl, editorEl),
       h("details", { class: "card card-flat" }, h("summary", {}, "重新產生"), genRow)));
+    const sbPageKey = `sb.page.${n}`;
+    let sbPage = FE.store.get(sbPageKey, 0);
     drawIssues();
     drawTables();
     drawEditor();
@@ -126,8 +128,6 @@
     }
 
     /* ── 表格（支援按頁切換，避免多頁分鏡捲動過長） ── */
-    const sbPageKey = `sb.page.${n}`;
-    let sbPage = FE.store.get(sbPageKey, 0);
     function drawTables() {
       const total = st.board.pages.length;
       if (sbPage !== "all" && (typeof sbPage !== "number" || sbPage < 0 || sbPage >= total)) {
