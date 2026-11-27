@@ -192,6 +192,153 @@
       h("p", { class: "muted t2c-small" }, "畫風改了要在分鏡／編劇本之前改；已畫好的圖不會重畫。"));
   }
 
+  /* ──────────────── 總覽的組版後處理（網點／限定色碼表） ──────────────── */
+
+  function finishCard(ctx, data) {
+    const fin = Object.assign({
+      mode: "off", preset: "", tone_style: "dots", tone_cell: 4.5, tone_angle: 45,
+      black_cut: 0.18, white_cut: 0.86, ink_color: "#141414", paper_color: "#FFFFFF",
+      colors: ["#141414", "#555555", "#B8B8B8", "#FFFFFF"], dither: 0.05, blend: 1.0,
+    }, (data.config && data.config.finish) || {});
+
+    const presetSel = h("select", { "aria-label": "色表／網點預設檔" }, h("option", { value: "" }, "載入預設中…"));
+    const modeSel = h("select", { "aria-label": "組版後處理模式" },
+      h("option", { value: "off" }, "關閉（保留原圖色彩）"),
+      h("option", { value: "screentone" }, "程序化漫畫網點（Screentone）"),
+      h("option", { value: "palette" }, "嚴格限定色碼表（Palette）"));
+    modeSel.value = fin.mode || "off";
+
+    const toneStyleSel = h("select", { "aria-label": "網點樣式" },
+      h("option", { value: "dots" }, "圓點網點（Dots）"),
+      h("option", { value: "hatch" }, "鋼筆排線（Hatching）"),
+      h("option", { value: "bayer" }, "有序網點（Bayer 4×4）"),
+      h("option", { value: "flat" }, "連續灰階（Flat）"));
+    toneStyleSel.value = fin.tone_style || "dots";
+
+    const numInput = (val, step, min, max) => h("input", { type: "number", value: String(val), step: String(step), min: String(min), max: String(max), style: { width: "6rem" } });
+    const cellIn = numInput(fin.tone_cell, 0.5, 2, 16);
+    const angleIn = numInput(fin.tone_angle, 5, 0, 90);
+    const blackIn = numInput(fin.black_cut, 0.02, 0, 0.7);
+    const whiteIn = numInput(fin.white_cut, 0.02, 0.3, 1);
+    const inkIn = h("input", { type: "text", value: fin.ink_color || "#141414", spellcheck: "false", style: { width: "7rem" } });
+    const paperIn = h("input", { type: "text", value: fin.paper_color || "#FFFFFF", spellcheck: "false", style: { width: "7rem" } });
+    const colorsIn = h("input", { type: "text", class: "grow", value: (fin.colors || []).join(", "), spellcheck: "false", placeholder: "#141414, #555555, #B8B8B8, #FFFFFF" });
+    const ditherIn = numInput(fin.dither, 0.01, 0, 0.25);
+    const blendIn = numInput(fin.blend, 0.05, 0, 1);
+    const descEl = h("p", { class: "muted t2c-small" }, "在組版縮放後、疊上對話框前套用；調整後無需重跑 ComfyUI，直接看頁面預覽或重新輸出頁面即可生效。");
+    const swatches = h("div", { class: "row" });
+
+    const renderSwatches = () => {
+      const codes = modeSel.value === "screentone"
+        ? [inkIn.value.trim(), paperIn.value.trim()]
+        : colorsIn.value.split(/[\s,，;；\n]+/).map((s) => s.trim()).filter(Boolean);
+      swatches.replaceChildren(...codes.filter((c) => /^#?[0-9a-fA-F]{6}$/.test(c)).map((c) => {
+        const hex = c.startsWith("#") ? c.toUpperCase() : `#${c.toUpperCase()}`;
+        return h("span", { title: hex, style: { display: "inline-block", width: "18px", height: "18px", borderRadius: "4px", border: "1px solid var(--border)", background: hex } });
+      }));
+    };
+
+    const toneBox = h("div", { class: "stack t2c-tight" },
+      h("div", { class: "row" },
+        h("label", { class: "field" }, "網點樣式", toneStyleSel),
+        h("label", { class: "field" }, "網格大小（px）", cellIn),
+        h("label", { class: "field" }, "角度（°）", angleIn),
+        h("label", { class: "field" }, "黑切（0–0.7）", blackIn),
+        h("label", { class: "field" }, "白切（0.3–1）", whiteIn)),
+      h("div", { class: "row" },
+        h("label", { class: "field" }, "墨色 Hex", inkIn),
+        h("label", { class: "field" }, "紙色 Hex", paperIn)));
+
+    const palBox = h("div", { class: "row" },
+      h("label", { class: "field grow" }, "色碼清單（逗號分隔 Hex）", colorsIn),
+      h("label", { class: "field" }, "抖動（0–0.25）", ditherIn));
+
+    const commonRow = h("div", { class: "row" },
+      h("label", { class: "field" }, "套用強度（0–1）", blendIn),
+      swatches);
+
+    const syncVisibility = () => {
+      const m = modeSel.value;
+      toneBox.hidden = m !== "screentone";
+      palBox.hidden = m !== "palette";
+      commonRow.hidden = m === "off";
+      renderSwatches();
+    };
+    modeSel.addEventListener("change", syncVisibility);
+    inkIn.addEventListener("input", renderSwatches);
+    paperIn.addEventListener("input", renderSwatches);
+    colorsIn.addEventListener("input", renderSwatches);
+
+    let palettes = {};
+    FE.api("/api/finish/palettes", { signal: ctx.signal }).then((reply) => {
+      palettes = (reply && reply.palettes) || {};
+      presetSel.replaceChildren(
+        h("option", { value: "" }, "— 套用內建色表／網點預設 —"),
+        ...Object.entries(palettes).map(([id, p]) => h("option", { value: id }, p.name || id)));
+      if (fin.preset && palettes[fin.preset]) presetSel.value = fin.preset;
+    }).catch((err) => {
+      if (err.name === "AbortError") return;
+      presetSel.replaceChildren(h("option", { value: "" }, "讀不到預設清單"));
+    });
+
+    presetSel.addEventListener("change", () => {
+      const p = palettes[presetSel.value];
+      if (!p) return;
+      modeSel.value = p.mode || "off";
+      toneStyleSel.value = p.tone_style || "dots";
+      cellIn.value = String(p.tone_cell ?? 4.5);
+      angleIn.value = String(p.tone_angle ?? 45);
+      blackIn.value = String(p.black_cut ?? 0.18);
+      whiteIn.value = String(p.white_cut ?? 0.86);
+      inkIn.value = p.ink_color || "#141414";
+      paperIn.value = p.paper_color || "#FFFFFF";
+      colorsIn.value = (p.colors || []).join(", ");
+      ditherIn.value = String(p.dither ?? 0.05);
+      blendIn.value = String(p.blend ?? 1.0);
+      if (p.description) descEl.textContent = p.description;
+      syncVisibility();
+    });
+
+    const saveBtn = h("button", { class: "btn btn-primary btn-sm", type: "button" }, "儲存組版後處理");
+    saveBtn.addEventListener("click", async () => {
+      saveBtn.disabled = true;
+      try {
+        const payload = {
+          mode: modeSel.value,
+          preset: presetSel.value || "",
+          tone_style: toneStyleSel.value,
+          tone_cell: Number(cellIn.value),
+          tone_angle: Number(angleIn.value),
+          black_cut: Number(blackIn.value),
+          white_cut: Number(whiteIn.value),
+          ink_color: inkIn.value.trim(),
+          paper_color: paperIn.value.trim(),
+          colors: colorsIn.value,
+          dither: Number(ditherIn.value),
+          blend: Number(blendIn.value),
+        };
+        await T2C.post("/api/project/finish", { finish: payload }, ctx);
+        FE.toast(payload.mode === "off" ? "已關閉組版後處理" : "已儲存組版後處理設定", "ok");
+      } catch (err) {
+        FE.fail(err);
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
+    syncVisibility();
+    return h("section", { class: "card stack" },
+      h("div", { class: "row" },
+        h("h2", { class: "card-title grow" }, "組版後處理（網點／限定色碼表）"),
+        presetSel,
+        saveBtn),
+      h("div", { class: "row" }, h("label", { class: "field" }, "模式", modeSel)),
+      toneBox,
+      palBox,
+      commonRow,
+      descEl);
+  }
+
   /* ──────────────── 匯入整本切章（/api/import/plan → /api/import/commit） ──────────────── */
 
   function importDialog(ctx) {
@@ -382,6 +529,7 @@
           h("tbody", {}, rows)))
           : h("div", { class: "empty" }, "還沒有章節。按「新增一章」貼上第一章的原著，或按「匯入整本切章…」一次切完整本。")),
       styleCard(ctx, data),
+      finishCard(ctx, data),
       h("section", { class: "card stack" },
         h("div", { class: "row" }, h("h2", { class: "card-title grow" }, "視覺聖經"), h("a", { class: "btn btn-sm", href: "#/bible" }, "開啟")),
         h("p", {}, `角色 ${b.characters.length}：${b.characters.map((c) => c.name).join("、") || "無"}`),

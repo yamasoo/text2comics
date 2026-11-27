@@ -24,6 +24,19 @@
       "max_output": 10000,
       "temperature": 0.8,
       "json_mode": true
+    },
+    {
+      "id": "gemini",
+      "type": "gemini",
+      "name": "Google Gemini API",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "model": "gemini-2.5-flash",
+      "key_env": "GEMINI_API_KEY",
+      "context_tokens": 1000000,
+      "max_output": 65536,
+      "temperature": 0.9,
+      "json_mode": true,
+      "safety_relax": true
     }
   ],
   "default_provider": "deepseek",

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body
 
 from fekit import ApiError
 
-from t2c import comfy, llm, settings
+from t2c import comfy, llm, settings, tagcomplete
 
 from .common import ROOT, guard
 
@@ -61,9 +61,21 @@ def _public(cfg):
 
 def _payload(cfg):
     path = settings_path()
+    tc = cfg.get("tagcomplete") if isinstance(cfg.get("tagcomplete"), dict) else {}
+    t_path, z_path = tagcomplete.resolve_dict_paths(tc.get("tag_csv", ""), tc.get("tag_zh_csv", ""), tc.get("forge_dir", ""))
     return {"path": str(path), "writable": list(settings.WRITABLE), "settings": _public(cfg),
             "keys": _key_status(cfg), "keyring": _keyring_status(), "stages": list(settings.STAGES),
+            "tagcomplete_resolved": {"tag_csv": t_path, "tag_zh_csv": z_path},
             "backup": str(path.with_name(path.name + ".bak"))}
+
+
+@router.get("/api/tags/suggest")
+def tags_suggest(q: str = "", limit: int = 15, mode: str = "all"):
+    """繪圖 Prompt 即時標籤補全（Danbooru 英文前綴／子字串／別名／中文反查／@畫師）。"""
+    cfg = _cfg()
+    tc = cfg.get("tagcomplete") if isinstance(cfg.get("tagcomplete"), dict) else {}
+    t_path, z_path = tagcomplete.resolve_dict_paths(tc.get("tag_csv", ""), tc.get("tag_zh_csv", ""), tc.get("forge_dir", ""))
+    return tagcomplete.suggest_tags(q, t_path, z_path, limit=limit, mode=mode)
 
 
 @router.get("/api/settings")

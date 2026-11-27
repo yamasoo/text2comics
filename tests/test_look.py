@@ -119,11 +119,11 @@ def test_apply_sections_rewrites_frontmatter_and_keeps_body(proj):
     result = bible.apply_sections(proj, "character", "hao",
                                   sections={"head": ["A 20-year-old East Asian young man", "messy short black hair"],
                                             "body": ["a tall lanky build"], "accessory": ["thin rectangular glasses"]},
-                                  outfits={"default": {"top": ["a loose hooded sweatshirt"], "bottom": ["cargo pants"]}})
+                                  outfits={"default": {"top": ["a dark gray loose hooded sweatshirt"], "bottom": ["dark cargo pants"]}})
     assert result["issues"] == []
     text = result["text"]
     assert "sections:" in text and "look_en" not in text and "thin rectangular glasses" in text
     assert body.splitlines()[0] in text                                              # 本文還在
     reopened = workspace.open_project(str(proj.root))
     hao = reopened.characters["hao"]
-    assert look.has_sections(hao) and look.outfit(hao, "default")["parts"]["bottom"] == ("cargo pants",)
+    assert look.has_sections(hao) and look.outfit(hao, "default")["parts"]["bottom"] == ("dark cargo pants",)

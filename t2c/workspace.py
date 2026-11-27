@@ -248,13 +248,56 @@ def set_style_preset(project, name):
     return {"path": str(path), "preset": preset, "dropped": dropped}
 
 
+def set_finish(project, raw_finish):
+    """寫入或移除 project.yaml 的 finish（組版後處理：網點／限定色表）；mode == 'off' 時移除。"""
+    import yaml
+    from . import finish as finish_mod
+
+    root = Path(getattr(project, "root", project)).resolve()
+    path = root / "project.yaml"
+    if not path.is_file():
+        raise WorkspaceError("「%s」不是漫畫專案資料夾（找不到 project.yaml）" % root)
+    try:
+        spec = finish_mod.normalize_finish(raw_finish)
+    except ValueError as error:
+        raise WorkspaceError(str(error)) from error
+    lines = path.read_text(encoding="utf-8").splitlines()
+    out, i = [], 0
+    while i < len(lines):
+        if re.match(r"^finish\s*:", lines[i]):
+            i += 1
+            while i < len(lines) and (not lines[i].strip() or lines[i][:1] in (" ", "\t")):
+                if not lines[i].strip():
+                    break
+                i += 1
+            continue
+        out.append(lines[i])
+        i += 1
+    if spec["mode"] != "off":
+        block = yaml.safe_dump({"finish": spec}, allow_unicode=True, sort_keys=False).rstrip()
+        if out and out[-1].strip():
+            out.append("")
+        out.extend(block.splitlines())
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8", newline="\n")
+    tmp.replace(path)
+    return {"path": str(path), "finish": spec}
+
+
 def overview(project):
+    from . import finish as finish_mod
     cfg = project.config
     drafts = {k: sorted(bible.list_drafts(project, k)) for k in ("character", "location")}
+    try:
+        fin = finish_mod.normalize_finish(cfg.get("finish"))
+    except ValueError:
+        fin = finish_mod.default_finish()
+    config_out = {k: cfg.get(k) for k in ("title", "style", "style_preset", "candidates", "megapixels", "sfx_mode", "reading")}
+    config_out["finish"] = fin
     return {
         "root": str(project.root),
         "title": str(cfg.get("title") or project.root.name),
-        "config": {k: cfg.get(k) for k in ("title", "style", "style_preset", "candidates", "megapixels", "sfx_mode", "reading")},
+        "config": config_out,
         "chapters": [chapter_status(project, n) for n in chapter_numbers(project)],
         "bible": {"characters": [{"id": cid, "name": c.get("name", cid)} for cid, c in project.characters.items()],
                   "locations": [{"id": lid, "name": c.get("name", lid)} for lid, c in project.locations.items()],

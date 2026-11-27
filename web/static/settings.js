@@ -393,8 +393,12 @@
         h("div", { class: "row t2c-tight" },
           modelInput("unet", "unet："), modelInput("clip", "clip："), modelInput("vae", "vae："), autoBtn, guessHost),
         h("div", { class: "row t2c-tight" }, h("span", {}, "negative："),
-          text(entry.negative, (v) => { setStr(entry, "negative", v); syncJson(); },
-            { style: "width:min(520px,100%)", placeholder: "（留空＝不送負向提示詞）" })),
+          (() => {
+            const el = text(entry.negative, (v) => { setStr(entry, "negative", v); syncJson(); },
+              { style: "width:min(520px,100%)", placeholder: "（留空＝不送負向提示詞）" });
+            if (window.attachTagComplete) window.attachTagComplete(el);
+            return el;
+          })()),
         h("div", { class: "row t2c-tight" }, h("span", {}, "預設 preset："), defaultPreset,
           h("span", { class: "muted t2c-small" }, "presets 是這一組自己的，別組的同名 preset 互不影響。")),
         h("div", { class: "table-wrap", style: "overflow-x:auto" }, h("table", { class: "table", style: "table-layout:auto" },
@@ -410,8 +414,13 @@
       if (!cardsHost) return;
       const names = profileNames();
       adoptDefault();
+      const kindLabel = (k) => ({ anima: "Anima", moss: "MOSS-Image" }[String(k || "").toLowerCase()] || k || "");
       const pick = h("select", { "aria-label": "預設 profile" },
-        names.map((name) => h("option", { value: name, selected: name === String(draft.comfy.default_profile || "") }, name)));
+        names.map((name) => {
+          const k = (draft.comfy.profiles[name] && draft.comfy.profiles[name].kind) || "";
+          const label = k ? `${name}（${kindLabel(k)}）` : name;
+          return h("option", { value: name, selected: name === String(draft.comfy.default_profile || "") }, label);
+        }));
       pick.addEventListener("change", () => { draft.comfy.default_profile = pick.value; syncJson(); drawCards(); });
       cardsHost.replaceChildren(h("div", { class: "stack" },
         h("div", { class: "row t2c-tight" }, h("span", { style: "white-space:nowrap" }, "預設 profile："), pick,
@@ -555,11 +564,22 @@
     }
 
     function addProviderRow() {
-      const newId = h("input", { placeholder: "llamacpp", style: "width:110px" });
-      const newUrl = h("input", { placeholder: "http://127.0.0.1:8080/v1", style: "width:min(320px,100%)" });
+      const newId = h("input", { placeholder: "gemini / llamacpp", style: "width:120px" });
+      const newType = h("select", { "aria-label": "provider 類型" },
+        h("option", { value: "openai" }, "OpenAI 相容"),
+        h("option", { value: "gemini" }, "Google Gemini"));
+      const newUrl = h("input", { placeholder: "http://127.0.0.1:8080/v1", style: "width:min(300px,100%)" });
       const newModel = h("input", { placeholder: "模型名稱", style: "width:150px" });
       const newKey = h("input", { placeholder: "KEY_ENV（可留空）", style: "width:150px" });
-      return h("div", { class: "row t2c-tight" }, h("span", {}, "新增 provider："), newId, newUrl, newModel, newKey,
+      newType.addEventListener("change", () => {
+        if (newType.value === "gemini") {
+          if (!newId.value.trim()) newId.value = "gemini";
+          if (!newUrl.value.trim()) newUrl.value = "https://generativelanguage.googleapis.com/v1beta";
+          if (!newModel.value.trim()) newModel.value = "gemini-2.5-flash";
+          if (!newKey.value.trim()) newKey.value = "GEMINI_API_KEY";
+        }
+      });
+      return h("div", { class: "row t2c-tight" }, h("span", {}, "新增 provider："), newId, newType, newUrl, newModel, newKey,
         h("button", {
           class: "btn btn-sm", type: "button",
           onclick: () => {
@@ -567,9 +587,16 @@
             if (!id) { FE.fail(new Error("要給 id")); return; }
             if (draft.providers.some((p) => String(p.id) === id)) { FE.fail(new Error("id 重複：" + id)); return; }
             if (!newUrl.value.trim()) { FE.fail(new Error("要給 base_url")); return; }
+            const isGemini = newType.value === "gemini";
             draft.providers.push({
-              id: id, type: "openai", name: id, base_url: newUrl.value.trim(), model: newModel.value.trim(),
-              key_env: newKey.value.trim(), context_tokens: 32768, max_output: 8192, temperature: 0.8, json_mode: true,
+              id: id, type: newType.value, name: isGemini ? "Google Gemini API" : id,
+              base_url: newUrl.value.trim(), model: newModel.value.trim(),
+              key_env: newKey.value.trim(),
+              context_tokens: isGemini ? 1000000 : 32768,
+              max_output: isGemini ? 65536 : 8192,
+              temperature: isGemini ? 0.9 : 0.8,
+              json_mode: true,
+              ...(isGemini ? { safety_relax: true } : {}),
             });
             draw();
           },
@@ -589,6 +616,7 @@
     async function save() {
       try {
         const result = await FE.api("/api/settings", { body: { settings: draft }, signal: ctx.signal });
+        if (window.clearTagCompleteCache) window.clearTagCompleteCache();
         savedNote = "已寫入 " + result.path + "（舊檔備份成 " + (result.backup || result.path + ".bak") + "）。";
         FE.toast("已寫入設定", "ok");
         await refresh();
@@ -622,6 +650,7 @@
       draft.stage_providers = isDict(draft.stage_providers) ? draft.stage_providers : {};
       draft.comfy = isDict(draft.comfy) ? draft.comfy : {};
       draft.lettering = isDict(draft.lettering) ? draft.lettering : {};
+      draft.tagcomplete = isDict(draft.tagcomplete) ? draft.tagcomplete : {};
       upgradeComfy(draft.comfy);
     }
 
@@ -777,6 +806,23 @@
           ["dialogue_font", "shout_font", "narration_font", "sfx_font"].map((key) => h("div", { class: "row t2c-tight" },
             h("span", {}, key + "："),
             text(draft.lettering[key], (v) => { draft.lettering[key] = v; }, { style: "width:min(520px,100%)" })))),
+
+        h("section", { class: "card stack" },
+          h("h2", { class: "card-title" }, "標籤補全（TagComplete）"),
+          h("p", { class: "muted t2c-small" }, "在視覺聖經分段、ComfyUI 負向提示詞等欄位打英文前綴、別名、@畫師或中文時，自動跳出 Danbooru 標籤補全。"),
+          h("div", { class: "row t2c-tight" }, h("span", {}, "tag_csv："),
+            text(draft.tagcomplete.tag_csv, (v) => { draft.tagcomplete.tag_csv = v; }, { style: "width:min(520px,100%)", placeholder: "例如 danbooru.csv（留空則由下方 forge_dir 自動偵測）" })),
+          h("div", { class: "row t2c-tight" }, h("span", {}, "tag_zh_csv："),
+            text(draft.tagcomplete.tag_zh_csv, (v) => { draft.tagcomplete.tag_zh_csv = v; }, { style: "width:min(520px,100%)", placeholder: "例如 danbooru-0-zh.csv（支援中文反查英文標籤）" })),
+          h("div", { class: "row t2c-tight" }, h("span", {}, "forge_dir："),
+            text(draft.tagcomplete.forge_dir, (v) => { draft.tagcomplete.forge_dir = v; }, { style: "width:min(520px,100%)", placeholder: "選填：Forge／WebUI 根資料夾（自動找 tagcomplete 擴充）" })),
+          (() => {
+            const res = (data && data.tagcomplete_resolved) || {};
+            const ok = !!(res.tag_csv || res.tag_zh_csv);
+            return h("p", { class: ok ? "t2c-small" : "muted t2c-small" }, ok
+              ? "✓ 已啟用：" + [res.tag_csv ? "英文表" : "", res.tag_zh_csv ? "中文表" : ""].filter(Boolean).join(" ＋ ")
+              : "尚未偵測到標籤 CSV（填入路徑並按最下方「儲存」後即可啟用自動補全）。");
+          })()),
 
         h("section", { class: "card stack" },
           h("h2", { class: "card-title" }, "金鑰來源（唯讀）"),

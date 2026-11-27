@@ -17,7 +17,8 @@
   // 出圖 profile（F2）：一組 profile＝ComfyUI 上的一組模型；文字顯示「<kind> · <unet 檔名>」，值是名稱。
   const profileList = (env) => ((env && env.comfy && env.comfy.profiles) || [])
     .map((p) => (typeof p === "string" ? { name: p, kind: p, unet: "" } : p)).filter((p) => p && p.name);
-  const profileLabel = (p) => `${p.kind || p.name} · ${p.unet || "（沒有指定模型）"}`;
+  const kindLabel = (k) => ({ anima: "Anima", moss: "MOSS-Image" }[String(k || "").toLowerCase()] || k || "");
+  const profileLabel = (p) => `${p.name}（${kindLabel(p.kind) || p.name}）· ${p.unet || "（沒有指定模型）"}`;
 
   /* ── 分段卡片（docs/07_微調簡報 步驟 2）：段名與「這一格用哪幾段」都照 t2c/look.py ── */
   // t2c/look.py 的 SECTIONS／SECTION_TEXT／OUTFIT_PARTS／OUTFIT_TEXT。
@@ -406,6 +407,7 @@
     function secText(value) {
       const el = h("textarea", { class: "bb-sec-text", spellcheck: "false", oninput: () => FE.dirty.set(true) });
       el.value = value || "";
+      if (window.attachTagComplete) window.attachTagComplete(el);
       return el;
     }
     async function saveSections() {

@@ -73,7 +73,7 @@ def test_merge_keeps_builtin_templates_and_replaces_the_same_name(tmp_path):
         "7w": {"name": "新模板", "panels": [[0, 0, 1, 1]]}}})
     project = set_layout(project, {"file": "pages.json"})                  # mode 預設 merge
     pages = project.pages()
-    assert list(pages["templates"]) == ["1", "2h", "3a", "4a", "5a", "6a", "7w"]   # 同名留在原位、新的排後面
+    assert list(pages["templates"]) == list(BUILTIN["templates"]) + ["7w"]   # 同名留在原位、新的排後面
     assert pages["templates"]["2h"]["name"] == "上下兩格（改）"
     assert pages["templates"]["1"] == BUILTIN["templates"]["1"]
     assert pages["page"] == BUILTIN["page"]

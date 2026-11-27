@@ -43,9 +43,10 @@
     const profileInfo = data.profile_info || [];
     const infoOf = (name) => profileInfo.find((x) => x.name === name) || null;
     const unetOf = (x) => (x && x.unet) || "沒有指定模型";
+    const kindLabel = (k) => ({ anima: "Anima", moss: "MOSS-Image" }[String(k || "").toLowerCase()] || k || "");
     const profileText = (name) => {
       const x = infoOf(name);
-      const text = x ? `${x.kind || name} · ${unetOf(x)}` : name;
+      const text = x ? `${name}（${kindLabel(x.kind)}）· ${unetOf(x)}` : name;
       return name === data.project_profile ? `${text}（這一章）` : text;
     };
     const profile = h("select", { "aria-label": "出圖 profile",
@@ -81,15 +82,58 @@
       onchange: () => { filter = filterSelect.value; FE.store.set(filterKey, filter); draw(); } },
       FILTERS.map(([value, label]) => h("option", { value, selected: value === filter }, `${label}（${counts[value]}）`)));
     const listHost = h("div", { class: "stack" });
+    const pageBar = h("div", { class: "row" });
+    const pageKey = `render.page.${n}`;
+    let activePage = FE.store.get(pageKey, "all");
     const matches = (p) => (filter === "stale" ? !!p.stale : filter === "explore" ? exploreOf(p).length > 0 : filter === "picked" ? !!p.pick : true);
     function draw() {
       const rows = data.panels.filter(matches);
-      if (!rows.length) { listHost.replaceChildren(h("div", { class: "empty" }, filter ? "這個篩選沒有符合的格。" : "這一章還沒有格子。")); return; }
+      if (!rows.length) {
+        pageBar.replaceChildren();
+        listHost.replaceChildren(h("div", { class: "empty" }, filter ? "這個篩選沒有符合的格。" : "這一章還沒有格子。"));
+        return;
+      }
       const pages = filter ? [...new Set(rows.map((p) => p.page))].sort((a, b) => a - b) : data.pages;
-      listHost.replaceChildren(...pages.map((page) => h("section", { class: "stack" },
-        h("div", { class: "row" }, h("h2", { class: "t2c-h2 grow" }, `第 ${page} 頁`),
-          h("button", { class: "btn btn-sm", type: "button", onclick: () => render({ page }) }, "出這一頁（補沒畫的）")),
-        h("div", { class: "pn-grid" }, rows.filter((p) => p.page === page).map((p) => panelCard(p))))));
+      if (activePage !== "all" && !pages.includes(Number(activePage))) {
+        activePage = pages.length > 1 ? pages[0] : "all";
+      }
+      const showAll = activePage === "all" || pages.length <= 1;
+      const shownPages = showAll ? pages : [Number(activePage)];
+      if (pages.length > 1) {
+        const idx = showAll ? -1 : pages.indexOf(Number(activePage));
+        const pageSel = h("select", { "aria-label": "檢視頁碼", onchange: () => {
+          activePage = pageSel.value === "all" ? "all" : Number(pageSel.value);
+          FE.store.set(pageKey, activePage);
+          draw();
+        } },
+          h("option", { value: "all", selected: showAll }, `全部頁（共 ${pages.length} 頁）`),
+          ...pages.map((pg) => {
+            const pgRows = rows.filter((p) => p.page === pg);
+            const pgPicked = pgRows.filter((p) => p.pick).length;
+            return h("option", { value: String(pg), selected: !showAll && Number(activePage) === pg },
+              `第 ${pg} 頁（已選 ${pgPicked}／${pgRows.length} 格）`);
+          }));
+        pageBar.replaceChildren(
+          h("button", { class: "btn btn-sm", type: "button", disabled: showAll || idx <= 0, onclick: () => {
+            activePage = pages[idx - 1]; FE.store.set(pageKey, activePage); draw();
+          } }, "← 上一頁"),
+          pageSel,
+          h("button", { class: "btn btn-sm", type: "button", disabled: showAll || idx >= pages.length - 1, onclick: () => {
+            activePage = pages[idx + 1]; FE.store.set(pageKey, activePage); draw();
+          } }, "下一頁 →"));
+      } else {
+        pageBar.replaceChildren();
+      }
+      listHost.replaceChildren(...shownPages.map((page) => {
+        const pageMore = h("select", { "aria-label": `第 ${page} 頁全頁加畫張數` },
+          [1, 2, 3, 4].map((k) => h("option", { value: k }, `全頁各加畫 ${k} 張`)));
+        return h("section", { class: "stack" },
+          h("div", { class: "row" }, h("h2", { class: "t2c-h2 grow" }, `第 ${page} 頁`),
+            h("button", { class: "btn btn-sm", type: "button", onclick: () => render({ page }) }, "出這一頁（補沒畫的）"),
+            pageMore,
+            h("button", { class: "btn btn-sm", type: "button", onclick: () => render({ page, more: Number(pageMore.value) }) }, "全頁加畫")),
+          h("div", { class: "pn-grid" }, rows.filter((p) => p.page === page).map((p) => panelCard(p))));
+      }));
     }
 
     // 順序：先選出圖 profile（哪一組模型），再選出圖預設（步數／cfg）——預設清單是那一組 profile 自己的。
@@ -106,6 +150,7 @@
         unpicked.length ? h("button", { class: "btn", type: "button", onclick: pickAll }, `沒選的 ${unpicked.length} 格先選第一張`) : null,
         h("label", { class: "row t2c-inline" }, "篩選", filterSelect),
         h("a", { class: "btn", href: FE.hash("chapter", n, { tab: "pages" }) }, "下一步：頁面 →")),
+      pageBar,
       listHost));
     draw();
 

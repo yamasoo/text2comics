@@ -22,7 +22,7 @@ def sections_body(root, **extra):
         "sections": {"head": ["A 20-year-old East Asian young man", "messy short black hair"],
                      "body": ["a tall lanky build"], "upper": [], "lower": [],
                      "accessory": ["thin rectangular glasses"]},
-        "outfits": {"default": {"top": ["a loose hooded sweatshirt"], "bottom": ["cargo pants"], "set": [],
+        "outfits": {"default": {"top": ["a dark gray loose hooded sweatshirt"], "bottom": ["dark cargo pants"], "set": [],
                                 "notes": "日常"}},
     }
     body.update(extra)

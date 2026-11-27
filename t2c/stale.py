@@ -105,6 +105,47 @@ def chapter(project, chapter_no, jobs=None):
     return out
 
 
+def _storyboard_chapters(project, chapters=None):
+    """要補記的章節編號：呼叫端給了就照給的，沒給就掃 storyboard/ch*.json。"""
+    if chapters is not None:
+        return [int(n) for n in chapters]
+    folder = project.root / "storyboard"
+    return sorted(int(p.stem[2:]) for p in folder.glob("ch*.json") if p.stem[2:].isdigit())
+
+
+def backfill(project, chapters=None, force=False, dry_run=False):
+    """一次性補記指紋（微7-6）：舊專案已經畫好的圖沒有 build/<章>/<格>.prompt.json，這裡用現在的卡片補出來，
+    過期清單（chapter）才會對那些格有意義。
+
+    只補「磁碟上有候選圖（compose.candidates）而且還沒有指紋檔」的格；探索用的格不補（沒有卡片，
+    過期清單本來就不列它們）。force＝已經有指紋檔的格也重寫；dry_run＝只算不寫。
+    chapters＝只處理這幾章（None＝storyboard 裡的全部章）。
+    回傳給 CLI 直接印的摘要：{"chapters": [{"chapter", "added", "skipped", "dry_run"}], "added", "skipped"}。
+    """
+    from .compile import compile_chapter, save_job
+    out = []
+    added_total = skipped_total = 0
+    for number in _storyboard_chapters(project, chapters):
+        jobs = compile_chapter(project, project.load_storyboard(number))
+        folder = build_dir(project, number)
+        added = skipped = 0
+        for job in jobs:
+            path = folder / ("%s.prompt.json" % job["id"])
+            # 探索用的格、沒有候選圖的格都沒有東西能過期；已經有指紋的格預設不動（force 才重寫）
+            if job.get("explore") or not compose.candidates(project, number, job["id"]) or (path.exists() and not force):
+                skipped += 1
+                continue
+            added += 1
+            if dry_run:
+                continue
+            folder.mkdir(parents=True, exist_ok=True)
+            save_job(folder, job)
+        out.append({"chapter": number, "added": added, "skipped": skipped, "dry_run": bool(dry_run)})
+        added_total += added
+        skipped_total += skipped
+    return {"chapters": out, "added": added_total, "skipped": skipped_total}
+
+
 def project_chapters(project, limit=None):
     """整部專案過期的格，依章分組：[{"chapter", "title", "panels": […], "count": n}]（只列有過期的章）。"""
     folder = project.root / "storyboard"

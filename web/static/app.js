@@ -58,6 +58,11 @@
     }
   }
 
+  if (window.T2Themes) T2Themes.init();
+  const topSlot = h("div", { class: "row t2c-tight" },
+    window.T2Themes ? T2Themes.button("chip") : null,
+    FE.i18n.select());
+
   const shell = FE.shell.mount({
     brand: { label: "文字轉漫畫", mark: "文" },
     nav: (route) => nav(route),
@@ -73,7 +78,7 @@
       });
     },
     panel_label: "任務",
-    slots: { top: FE.i18n.select(), nav_foot: foot },
+    slots: { top: topSlot, nav_foot: foot },
   });
 
   // 專案換了：導覽跟著變（章節頁會自己記住最後看的章，導覽在每次換頁時重算），底部狀態也要重抓。

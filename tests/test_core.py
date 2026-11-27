@@ -48,7 +48,11 @@ def test_gen_size_multiple_of_16_and_about_one_megapixel():
 def test_page_templates_cover_the_page():
     data = layout.load_pages()
     for key, tpl in data["templates"].items():
-        area = sum((x1 - x0) * (y1 - y0) for x0, y0, x1, y1 in tpl["panels"])
+        shapes = layout.template_shapes(tpl)
+        area = sum(
+            abs(layout._signed_area(s)) if s is not None else (b[2] - b[0]) * (b[3] - b[1])
+            for b, s in zip(tpl["panels"], shapes)
+        )
         assert abs(area - 1) < 0.01, "模板 %s 的格子沒有剛好鋪滿：%.3f" % (key, area)
 
 

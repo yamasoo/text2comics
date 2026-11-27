@@ -347,12 +347,19 @@ def render_name(panel_id, seed, preset_name=None, default_preset=None, profile_n
     return name + ".png"
 
 
+def _opener(url):
+    host = urllib.parse.urlparse(url).hostname or ""
+    if host in ("localhost", "127.0.0.1", "::1") or host.endswith(".local"):
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener()
+
+
 def _req(base, path, data=None, timeout=30, raw=False):
     url = base.rstrip("/") + path
     body = None if data is None else json.dumps(data).encode("utf-8")
     request = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"} if body else {})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with _opener(url).open(request, timeout=timeout) as response:
             payload = response.read()
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", "replace")[:800]

@@ -31,7 +31,7 @@
         h("span", { class: "grow" }, "下載（右翻）：",
           h("span", { class: "muted" }, data.export.ready ? "　用已輸出的頁面 PNG 打包，同時存在專案的 out/。" : `　${data.export.message}`)),
         h("label", { class: "check" }, singleBox, "PDF 用單頁檢視開啟"),
-        download("pdf", "整章 PDF"), download("cbz", "整章 CBZ")),
+        download("pdf", "整章 PDF"), download("cbz", "整章 CBZ"), download("zip", "整章 PNG（ZIP）")),
       data.export.warnings.length ? h("div", { class: "alert alert-warn" }, data.export.warnings.join("；")) : null,
       h("div", { class: "row" },
         h("span", { class: "grow" }, `${data.pages.length} 頁，已輸出 ${exported} 頁。`,

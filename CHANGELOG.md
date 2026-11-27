@@ -1,5 +1,19 @@
 # 更新紀錄
 
+## 1.16.0 — 2026-11-27（由 t2vn 回饋：核心同步 1.15.1＋非人形檢查、組版後處理網點與限定色表、PNG ZIP 輸出、ComfyUI UI 檔、按頁切換）
+
+把 `text_2_visual_novel` 漫畫線的新增功能與修正回饋回 `text2comics`：
+
+- **核心同步（`t2c/` 1.12.2 → 1.15.1＋非人形檢查）**：補齊斜格分鏡（`data/pages.json`、`layout.py`、`compose.py`）、直排標點正規化（`letter.py`）、服裝顏色提醒、斜格巢狀括號標題與逐頁斷點續跑（`adapt.py`、`script.py`），以及 `bible_check.py` 放行非人形角色（`1other`／`dragon`／`robot` 等不強求人類性別、年齡、頭髮與服裝）。
+- **組版後處理（程序化網點 Screentone ＋ 嚴格限定色碼表 Palette）**：新增 `t2c/finish.py`（純標準函式庫＋Pillow 實作，零額外依賴）與獨立色表預設檔 `t2c/data/comic_palettes.json`（11 種預設：日式黑白網點、米紙網點、鋼筆排線、四階灰漫、黑紅／藍墨雙色、美漫復古／黑色電影、歐漫清線、浮世繪、孔版印刷）。接入 `t2c/compose.py`、`app.py` 即時預覽快取、`GET /api/finish/palettes`、`POST /api/project/finish` 與專案總覽頁的設定卡片。
+- **單頁 PNG（ZIP）下載**：`t2c/export.py` 新增 `build_zip()` 與 `format=zip`（純 `pNNN.png`，不含 `ComicInfo.xml`），同步接入 `/api/chapter/export`、`tools/export.py` 與頁面分頁「整章 PNG（ZIP）」按鈕。
+- **ComfyUI UI 可開檔版本**：`t2c/data/` 補上 `anima.ui.json` 與 `moss_layout.ui.json`，可直接拖入 ComfyUI 網頁版檢視與編輯。
+- **介面體驗**：Profile 下拉統一標註模型種類（`Anima`／`MOSS-Image`）；分鏡頁與出圖頁改支援按頁切換（含全部頁模式），出圖頁每頁新增「全頁加畫 N 張」。
+- **TagComplete 標籤補全與中文反查**：新增 `t2c/tagcomplete.py`、`GET /api/tags/suggest`、`web/static/tagcomplete.js` 與設定頁 `TagComplete` 卡片（`tag_csv`／`tag_zh_csv`／`forge_dir`），接入視覺聖經分段與 ComfyUI 負向提示詞欄位。
+- **和田三造配色模板事典**：移植 `web/static/themes.js` 並於頂列新增配色按鈕，支援多款和田三造《配色總鑑》淺／深色主題、自訂配色與 JSON 匯入匯出。
+- **Google Gemini API 支援**：`t2c/llm.py` 新增原生 Gemini 串流（`streamGenerateContent?alt=sse`、`x-goog-api-key`、`safety_relax`、`gemini_thinking`、`responseMimeType` 與 0.2 秒內取消）與 `list_models`；`config.example.json` 與設定頁新增 Gemini provider 選項。
+- **測試**：新增 `tests/test_finish_and_feedback.py` 驗證網點、色碼表、專案設定 API、PNG ZIP、非人形角色檢查、TagComplete 與 Gemini 串流。
+
 ## 1.12.2 — 2026-11-10（組版預設保留原色；灰階改成明寫才做）
 
 **1.12.1 的規則錯了**：它讓「畫風預設集」決定灰階，而沒寫 `style_preset` 的舊專案會退回預設集 `mono`。結果是「出圖彩色、頁面卻變黑白」——使用者實際踩到（`examples/sample_comic` 就是這種專案：沒有 `style_preset`、renders 是 RGB、頁面卻是 L）。

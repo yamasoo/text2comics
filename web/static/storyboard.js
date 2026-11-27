@@ -125,9 +125,37 @@
       ].filter(Boolean));
     }
 
-    /* ── 表格 ── */
+    /* ── 表格（支援按頁切換，避免多頁分鏡捲動過長） ── */
+    const sbPageKey = `sb.page.${n}`;
+    let sbPage = FE.store.get(sbPageKey, 0);
     function drawTables() {
-      tablesEl.replaceChildren(...st.board.pages.map((page, pi) => {
+      const total = st.board.pages.length;
+      if (sbPage !== "all" && (typeof sbPage !== "number" || sbPage < 0 || sbPage >= total)) {
+        sbPage = total > 1 ? 0 : "all";
+      }
+      const showAll = sbPage === "all" || total <= 1;
+      const entries = showAll
+        ? st.board.pages.map((page, pi) => ({ page, pi }))
+        : [{ page: st.board.pages[sbPage], pi: sbPage }];
+      const nav = total > 1 ? h("div", { class: "row" },
+        h("button", { class: "btn btn-sm", type: "button", disabled: showAll || sbPage <= 0, onclick: () => {
+          sbPage -= 1; FE.store.set(sbPageKey, sbPage);
+          if (st.board.pages[sbPage] && st.board.pages[sbPage].panels.length) select(sbPage, 0); else drawTables();
+        } }, "← 上一頁"),
+        h("select", { "aria-label": "分鏡頁碼", onchange: (e) => {
+          sbPage = e.target.value === "all" ? "all" : Number(e.target.value);
+          FE.store.set(sbPageKey, sbPage);
+          if (sbPage !== "all" && st.board.pages[sbPage] && st.board.pages[sbPage].panels.length) select(sbPage, 0);
+          else drawTables();
+        } },
+          h("option", { value: "all", selected: showAll }, `全部頁（共 ${total} 頁）`),
+          ...st.board.pages.map((pg, idx) => h("option", { value: String(idx), selected: !showAll && sbPage === idx },
+            `第 ${pg.page} 頁（${pg.template}・${pg.panels.length} 格）`))),
+        h("button", { class: "btn btn-sm", type: "button", disabled: showAll || sbPage >= total - 1, onclick: () => {
+          sbPage += 1; FE.store.set(sbPageKey, sbPage);
+          if (st.board.pages[sbPage] && st.board.pages[sbPage].panels.length) select(sbPage, 0); else drawTables();
+        } }, "下一頁 →")) : null;
+      tablesEl.replaceChildren(...[nav, ...entries.map(({ page, pi }) => {
         const tpl = vocab.templates[page.template];
         return h("section", { class: "card card-flat stack t2c-tight" },
           h("div", { class: "row" }, h("b", {}, `第 ${page.page} 頁`),
@@ -150,7 +178,7 @@
                 h("td", {}, h("div", { class: "sb-scene" }, panel.scene || h("span", { class: "t2c-err" }, "（缺畫面）"))),
                 h("td", {}, (panel.characters || []).map((c) => charName(c.id)).join("、")),
                 h("td", { class: "sb-lines" }, (panel.bubbles || []).map((b) => h("div", {}, h("span", { class: "muted" }, `${T2C.kind[b.kind || "speech"]}${b.speaker ? "・" + charName(b.speaker) : ""}${b.offscreen ? "（畫面外）" : ""}：`), String(b.text || "").replace(/\n/g, "／"))))))))));
-      }), h("div", { class: "row" }, h("button", { class: "btn btn-sm", type: "button", onclick: addPage }, "＋ 新增一頁")));
+      }), h("div", { class: "row" }, h("button", { class: "btn btn-sm", type: "button", onclick: addPage }, "＋ 新增一頁"))].filter(Boolean));
     }
 
     function miniPage(page, pi, tpl) {

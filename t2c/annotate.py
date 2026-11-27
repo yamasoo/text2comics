@@ -41,7 +41,7 @@ _SENTENCE_END = re.compile(r"(?<=[。！？])(?![」』…—])")
 _CLAUSE_SPLIT = re.compile(r"[，。？！：；、,.?!:;．]")
 _CLAUSE_STRIP = "…—『』「」\"“”‘’' 　"
 _PRONOUNS = "她他它我你"
-# 「她說」「米拉問」這種純對白標籤：說話的人已經在對白行上，不算漏掉敘述
+# 「她說」「對方問」這種純對白標籤：說話的人已經在對白行上，不算漏掉敘述
 _SPEECH_TAG = re.compile(r"^(?:最後|然後|後來)?[^沒不只最又才終再先已也還都沉低輕突後然]{0,6}(?:說|問|道|答|喊|叫|笑道|嘆道|罵|嚷)$")
 _OMIT_SPLIT = re.compile(r"[，。？！：；、,.?!:;．「」『』\"“”]")
 _SPEECH_END = "。？！…—.?!．"
@@ -172,6 +172,81 @@ def unfaithful_clauses(text, source):
             continue
         bad.append(clause)
     return bad
+
+
+MAX_FIX_DIFF = 2             # 逐字校正：與原文差幾個字以內就直接換成原文那一段
+EXCERPT_CHARS = 50           # 錯誤訊息裡貼的原文片段長度上限
+
+
+def _levenshtein(left, right):
+    """兩段文字的編輯距離（Levenshtein，只用標準函式庫）。"""
+    if len(left) < len(right):
+        left, right = right, left
+    previous = list(range(len(right) + 1))
+    for row, char in enumerate(left, 1):
+        current = [row]
+        for column, other in enumerate(right, 1):
+            current.append(min(previous[column] + 1, current[column - 1] + 1,
+                               previous[column - 1] + (char != other)))
+        previous = current
+    return previous[-1]
+
+
+def closest_source_fragments(clause, source):
+    """原文裡與這個子句最接近的片段（忽略標點）→ (距離, 依原文順序的片段清單)。
+    候選是原文裡長度差 ≤ 1 的每一段連續文字；距離最小的全部回傳，兩個以上不同片段就是有歧義。"""
+    target = sc.normalize(clause)
+    source = str(source or "")
+    if not target or not source:
+        return None, []
+    norm, back = "", []
+    for position, char in enumerate(source):
+        piece = sc.normalize(char)
+        if piece:
+            norm += piece
+            back += [position] * len(piece)
+    found = {}
+    for size in (len(target) - 1, len(target), len(target) + 1):
+        if size < 1:
+            continue
+        for start in range(0, len(norm) - size + 1):
+            distance = _levenshtein(target, norm[start:start + size])
+            fragment = source[back[start]:back[start + size - 1] + 1]
+            if fragment not in found.setdefault(distance, []):
+                found[distance].append(fragment)
+    if not found:
+        return None, []
+    best = min(found)
+    return best, sorted(found[best], key=source.find)
+
+
+def fix_verbatim(text, source, where):
+    """逐字校正（微7-4）：與原文差 ≤ MAX_FIX_DIFF 字的子句直接換成原文那一段 → (新文字, warnings)。
+    差更多、或有多個候選並列最佳（有歧義）就不動，留給 expand() 判錯——猜錯比判錯貴。"""
+    fixed, warnings = str(text or ""), []
+    for clause in unfaithful_clauses(fixed, source):
+        distance, fragments = closest_source_fragments(clause, source)
+        if distance is None or distance > MAX_FIX_DIFF or len(fragments) != 1:
+            continue
+        warnings.append("%s：逐字校正「%s」→「%s」（差 %d 字，已換成原文）" % (where, clause, fragments[0], distance))
+        fixed = fixed.replace(clause, fragments[0], 1)
+    return fixed, warnings
+
+
+def source_excerpt(source, clause):
+    """錯誤訊息要貼的原文片段：以最接近的子句為中心，超過 EXCERPT_CHARS 字用「…」截斷。"""
+    source = str(source or "")
+    if len(source) <= EXCERPT_CHARS:
+        return source
+    _distance, fragments = closest_source_fragments(clause, source)
+    start = 0
+    if fragments:
+        at = source.find(fragments[0])
+        if at >= 0:
+            start = max(0, at - max(0, EXCERPT_CHARS - len(fragments[0])) // 2)
+    start = min(start, len(source) - EXCERPT_CHARS)
+    piece = source[start:start + EXCERPT_CHARS]
+    return ("…" if start > 0 else "") + piece + ("…" if start + EXCERPT_CHARS < len(source) else "")
 
 
 def omitted_clauses(source, line_texts):
@@ -345,7 +420,7 @@ def expand(ops_doc, project, chapter, paragraphs, title=""):
     if len(raw_scenes) > MAX_SCENES:
         return Expanded({}, [Issue("error", "", "場數 %d 太多（上限 %d）" % (len(raw_scenes), MAX_SCENES))], warnings)
 
-    previous, scenes = 0, []
+    previous, scenes, corrected = 0, [], []
     for index, raw in enumerate(raw_scenes, 1):
         where = "第 %d 場" % index
         if not isinstance(raw, dict):
@@ -415,11 +490,15 @@ def expand(ops_doc, project, chapter, paragraphs, title=""):
             if not isinstance(text, str) or not text.strip():
                 issues.append(Issue("error", w, "缺少 t（要從段落 %d 逐字抄一段）" % para))
                 continue
+            text, corrections = fix_verbatim(text, source, w)     # 微7-4：先逐字校正，再判錯
+            warnings += corrections
+            corrected += corrections
             bad = unfaithful_clauses(text, source)
             if bad:
                 other = locate_clause(bad[0], para_map, para)
                 hint = "（這句在段落 %d，請把 p 改成 %d）" % (other, other) if other else ""
-                issues.append(Issue("error", w, "這不是段落 %d 的原文：%s%s" % (para, "／".join(bad[:3]), hint)))
+                issues.append(Issue("error", w, "這不是段落 %d 的原文：%s%s；原文是：%s"
+                                    % (para, "／".join(bad[:3]), hint, source_excerpt(source, bad[0]))))
             if kind_op == "n":                                   # 段落裡的敘述片段
                 lines += [{"type": "narration", "text": piece, "source_para": para} for piece in split_text(text)]
                 scene_paras.append(para)
@@ -464,6 +543,7 @@ def expand(ops_doc, project, chapter, paragraphs, title=""):
            "scenes": scenes}
     if not issues:
         issues = validate(doc, project, paragraphs)
+    issues += [Issue("warn", "", note) for note in corrected]     # 校正過哪幾格也要進報告（warn 不觸發回修）
     return Expanded(doc, issues, warnings)
 
 
@@ -537,7 +617,8 @@ def validate(scene_doc, project, paragraphs):
             if bad:
                 other = locate_clause(bad[0], para_map, para)
                 hint = "（這句在段落 %d）" % other if other else ""
-                issues.append(Issue("error", w, "不是段落 %d 的原文：%s%s" % (para, "／".join(bad[:3]), hint)))
+                issues.append(Issue("error", w, "不是段落 %d 的原文：%s%s；原文是：%s"
+                                    % (para, "／".join(bad[:3]), hint, source_excerpt(para_map[para], bad[0]))))
             if kind == "narration":
                 continue
             speaker = line.get("speaker")
@@ -708,6 +789,10 @@ def _panel(slot, beats):
             entry["expression"] = expressions[cid]
         entry["box"] = boxes[index]
         characters.append(entry)
+    drawn = {entry["id"] for entry in characters}          # 微7-3：人就在畫面上，就不是畫面外的聲音
+    for bubble in bubbles:
+        if bubble.get("offscreen") and bubble.get("speaker") in drawn:
+            del bubble["offscreen"]
     panel = {"slot": slot, "shot": shot, "angle": angle}
     if (scene or {}).get("location"):
         panel["location"] = scene["location"]

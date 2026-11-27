@@ -29,7 +29,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="頁面 PNG → PDF／CBZ（右翻）")
     ap.add_argument("project", help="漫畫專案資料夾（有 project.yaml）")
     ap.add_argument("chapter", type=int, help="章節編號")
-    ap.add_argument("--format", choices=["pdf", "cbz", "all"], default="pdf", help="輸出格式（預設 pdf）")
+    ap.add_argument("--format", choices=["pdf", "cbz", "zip", "all"], default="pdf", help="輸出格式（預設 pdf）")
     ap.add_argument("--page", type=int, help="只輸出這一頁")
     ap.add_argument("--out", help="輸出資料夾，或完整檔名（預設 <專案>/out/）")
     ap.add_argument("--quality", type=int, default=export.DEFAULT_QUALITY, help="PDF 內頁 JPEG 品質 1–95（預設 %d）" % export.DEFAULT_QUALITY)
@@ -37,7 +37,7 @@ def main(argv=None):
     ap.add_argument("--single", action="store_true", help="PDF 用單頁檢視開啟（預設雙頁，第 1 頁單獨在右）")
     args = ap.parse_args(argv)
 
-    formats = ["pdf", "cbz"] if args.format == "all" else [args.format]
+    formats = ["pdf", "cbz", "zip"] if args.format == "all" else [args.format]
     try:
         if len(formats) > 1 and args.out and Path(args.out).suffix:
             raise export.ExportError("同時輸出 PDF 與 CBZ 時，--out 要給資料夾，不是檔名")

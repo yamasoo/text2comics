@@ -84,9 +84,10 @@ def _open(project_dir, chapter, page_no):
 
 
 def _art(project, chapter, page, pages_data, picks):
-    """沒有嵌字的頁面；圖、選圖、裁切都沒變就用快取。"""
+    """沒有嵌字的頁面；圖、選圖、裁切與後處理設定都沒變就用快取。"""
     infos, _ = compose.page_panels(project, chapter, page, pages_data, picks)
-    key = (str(project.root), chapter, page["page"],
+    fin_key = json.dumps(compose.auto_finish(project), sort_keys=True)
+    key = (str(project.root), chapter, page["page"], fin_key,
            tuple((str(i["source"]), i["source"].stat().st_mtime if i["source"] else 0, tuple(i["window"])) for i in infos))
     with _LOCK:
         if key in _ART:

@@ -10,7 +10,7 @@ from PIL import Image
 
 from fekit import ApiError
 
-from t2c import comfy, compose, export, gpu, importer, layout, llm, render, stale, styles, workspace
+from t2c import comfy, compose, export, finish, gpu, importer, layout, llm, render, stale, styles, workspace
 
 from .common import SAMPLE, body_project, chapter, config, guard
 from .common import project as open_project
@@ -70,6 +70,24 @@ def project_style(body: dict = Body(...)):
         return {"path": result["path"], "preset": resolved["preset"], "dropped": result["dropped"],
                 "resolved": {"name": resolved["name"], "style": resolved["style"], "meta": resolved["meta"]},
                 "overview": workspace.overview(proj)}
+
+
+@router.get("/api/finish/palettes")
+def finish_palettes():
+    """組版後處理色表預設檔清單（t2c/data/comic_palettes.json，依 mtime 自動重載）。"""
+    with guard("no_palettes"):
+        return {"palettes": finish.load_palettes(), "default": finish.default_finish()}
+
+
+@router.post("/api/project/finish")
+def project_finish(body: dict = Body(...)):
+    """設定這部作品的組版後處理（程序化網點／限定色碼表），寫入 project.yaml。"""
+    proj = body_project(body)
+    with guard("finish_failed"):
+        result = workspace.set_finish(proj, body.get("finish"))
+    proj = _open(str(proj.root))
+    with guard():
+        return {"path": result["path"], "finish": result["finish"], "overview": workspace.overview(proj)}
 
 
 # ---- 整本匯入切章（N2 的核心，介面入口在 N7） ----------------------------------------
@@ -510,5 +528,5 @@ def export_download(project: str = "", chapter_no: int = Query(1, alias="chapter
     with guard("export_failed"):
         path, _ = export.export_chapter(proj, n, format, page=page or None, spread=not single,
                                         quality=None if lossless else (quality or export.DEFAULT_QUALITY))
-    media = "application/pdf" if path.suffix == ".pdf" else "application/vnd.comicbook+zip"
+    media = {".pdf": "application/pdf", ".cbz": "application/vnd.comicbook+zip", ".zip": "application/zip"}.get(path.suffix, "application/octet-stream")
     return FileResponse(path, media_type=media, filename=path.name, headers={"Cache-Control": "no-store"})
