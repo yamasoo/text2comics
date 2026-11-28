@@ -193,6 +193,7 @@ details.card[open] > summary { margin-bottom: var(--sp-3); }
 .tc-cnt { font-size: 11px; color: var(--fg-faint, #888); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* ---------- 設定頁吸頂列與分頁 ---------- */
+[hidden] { display: none !important; }
 .t2c-sticky-head {
   position: sticky; top: 0; z-index: 20;
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;

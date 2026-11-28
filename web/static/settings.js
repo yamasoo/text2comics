@@ -710,7 +710,7 @@
     function draw() {
       adoptDefault();
 
-      const note = h("div", { class: "muted" }, savedNote || ("改完按最下面的「儲存」，會整份寫回 " + data.path + "（舊檔先備份成 " + (data.backup || data.path + ".bak") + "）。"));
+      const note = h("div", { class: "muted" }, savedNote || ("改完按右上方的「儲存」，會整份寫回 " + data.path + "（舊檔先備份成 " + (data.backup || data.path + ".bak") + "）。"));
       const canStore = keyringOk();
 
       const defaultSelect = h("select", { "aria-label": "預設 provider" },
@@ -839,6 +839,7 @@
         FE.store.set(TAB_KEY, key);
         for (const [k] of TABS) {
           panes[k].hidden = k !== key;
+          panes[k].style.display = k === key ? "" : "none";
           tabBtns[k].className = "t2c-tab" + (k === key ? " is-active" : "");
           tabBtns[k].setAttribute("aria-selected", k === key ? "true" : "false");
         }
