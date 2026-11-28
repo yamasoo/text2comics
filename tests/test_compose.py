@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
-from t2c import compose, layout  # noqa: E402
+from t2c import compose, layout, letter  # noqa: E402
 from t2c.project import Project  # noqa: E402
 
 SAMPLE = ROOT / "examples" / "sample_comic"
@@ -161,6 +161,10 @@ def test_sample_picks_file_is_valid_and_matches_storyboard():
 
 def test_cli_pick_focus_list_and_compose(comic, capsys):
     import pages
+    try:                                                                      # CLI 組版會嵌字，要中文字型
+        letter.Settings.from_config({})
+    except letter.LetterError:
+        pytest.skip("這台電腦找不到中文字型")
     root = str(comic[0].root)
     assert pages.main([root, "1", "--pick", "p001_k1=22", "--focus", "p001_k1=0.2,0.7", "--zoom", "p001_k1=1.5"]) == 0
     saved = compose.load_picks(comic[0], 1)["p001_k1"]

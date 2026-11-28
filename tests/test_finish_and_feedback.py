@@ -49,7 +49,7 @@ def test_finish_screentone_styles_and_cuts():
         })
         assert out.size == img.size and out.mode == "RGB"
         if style != "flat":
-            uniq = set(out.getdata())
+            uniq = {c for _, c in out.getcolors(out.width * out.height)}
             assert uniq <= {(20, 20, 20), (247, 241, 227)}
 
 
@@ -58,7 +58,7 @@ def test_finish_palette_strict_colors_and_validation():
     allowed = ["#141414", "#B8292F", "#FAF6EE"]
     out = finish.apply_finish(img, {"mode": "palette", "colors": allowed, "dither": 0.04, "blend": 1.0})
     allowed_rgb = {finish.hex_to_rgb(c) for c in allowed}
-    assert set(out.getdata()) <= allowed_rgb
+    assert {c for _, c in out.getcolors(out.width * out.height)} <= allowed_rgb
 
     with pytest.raises(ValueError):
         finish.normalize_finish({"mode": "palette", "colors": ["#111111"]})
