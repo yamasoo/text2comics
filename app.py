@@ -88,7 +88,8 @@ def _art(project, chapter, page, pages_data, picks):
     infos, _ = compose.page_panels(project, chapter, page, pages_data, picks)
     fin_key = json.dumps(compose.auto_finish(project), sort_keys=True)
     key = (str(project.root), chapter, page["page"], fin_key,
-           tuple((str(i["source"]), i["source"].stat().st_mtime if i["source"] else 0, tuple(i["window"])) for i in infos))
+           tuple((str(i["source"]), i["source"].stat().st_mtime if i["source"] else 0, tuple(i["window"]),
+                  json.dumps(i["panel"].get("effect"), sort_keys=True)) for i in infos))
     with _LOCK:
         if key in _ART:
             _ART.move_to_end(key)

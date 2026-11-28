@@ -270,6 +270,12 @@ def compose_page(project, chapter, page, pages_data, picks, gray=None, numbers=F
                     tile = crop_cover(img.convert("L" if gray else "RGB"), size, info["focus"], info["zoom"])
                     if use_finish:
                         tile = finish_mod.apply_finish(tile, fin)
+                    if info["panel"].get("effect"):
+                        from . import effects as effects_mod
+                        try:
+                            tile = effects_mod.apply_effect(tile, info["panel"].get("effect"), seed=info["id"])
+                        except ValueError as err:
+                            warnings.append("%s：效果線設定無效已略過（%s）" % (where, err))
             except OSError as error:
                 raise ComposeError("%s：讀不了圖 %s（%s）" % (where, source.name, error))
         if info.get("poly") is None:

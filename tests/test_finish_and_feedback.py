@@ -241,3 +241,51 @@ def test_themes_and_tagcomplete_wired_in_static_ui():
     assert "T2Themes.init()" in app_js and "T2Themes.button" in app_js
     assert (root / "web" / "static" / "themes.js").is_file()
     assert (root / "web" / "static" / "tagcomplete.js").is_file()
+
+
+def test_crosshatch_and_dog_lineart_protection():
+    # 白底（亮度 0.90 > white_cut=0.78）上畫一條細灰線（亮度 0.80），細墨線保護不該把它吃掉
+    img = Image.new("RGB", (64, 64), (235, 235, 235))
+    px = img.load()
+    for x in range(10, 54):
+        px[x, 32] = (175, 175, 175)
+    out = finish.apply_finish(img, {
+        "mode": "screentone",
+        "tone_style": "crosshatch",
+        "tone_cell": 5.0,
+        "tone_angle": 35,
+        "black_cut": 0.20,
+        "white_cut": 0.78,
+        "ink_color": "#141414",
+        "paper_color": "#FFFFFF",
+    })
+    # 線條位置應明顯比背景暗，代表細線有被保留
+    assert out.getpixel((32, 32))[0] < out.getpixel((32, 8))[0]
+    assert "jp_crosshatch_ink" in finish.load_palettes()
+
+
+def test_manga_effects_focus_and_speed_lines():
+    from t2c import check, effects
+
+    assert "effect" in check.PANEL_KEYS
+    blank = Image.new("RGB", (200, 200), (255, 255, 255))
+    assert effects.apply_effect(blank, None) is blank
+    assert effects.apply_effect(blank, "none") is blank
+
+    # 放射集中線：中心留白不蓋主體、四周有暗線，且同 seed 可重現
+    f1 = effects.apply_effect(blank, {"kind": "focus", "center": [0.5, 0.5], "clear": 0.35}, seed="p001_k1")
+    f2 = effects.apply_effect(blank, {"kind": "focus", "center": [0.5, 0.5], "clear": 0.35}, seed="p001_k1")
+    assert f1.tobytes() == f2.tobytes()
+    assert f1.getpixel((100, 100)) == (255, 255, 255)
+    # 邊緣應出現暗線像素
+    border_dark = sum(1 for x in range(200) if f1.getpixel((x, 2))[0] < 128)
+    assert border_dark > 10
+
+    # 平行速度線：中央留白、上下邊緣出現速度線
+    sp = effects.apply_effect(blank, {"kind": "speed", "angle": 0, "clear": 0.4, "density": 1.2}, seed="p001_k2")
+    assert sp.getpixel((100, 100)) == (255, 255, 255)
+    edge_dark = sum(1 for x in range(200) if sp.getpixel((x, 5))[0] < 128 or sp.getpixel((x, 194))[0] < 128)
+    assert edge_dark > 10
+
+    with pytest.raises(ValueError):
+        effects.normalize_effect("unknown_effect")

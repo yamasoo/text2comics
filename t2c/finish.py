@@ -10,12 +10,12 @@ import math
 import re
 from pathlib import Path
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageFilter
 
 PALETTES_FILE = Path(__file__).resolve().parent / "data" / "comic_palettes.json"
 
 FINISH_MODES = ("off", "screentone", "palette")
-TONE_STYLES = ("dots", "hatch", "bayer", "flat")
+TONE_STYLES = ("dots", "hatch", "crosshatch", "bayer", "flat")
 _HEX_RE = re.compile(r"^#?([0-9a-fA-F]{6})$")
 
 # 4x4 Bayer 矩陣，值域 0..15
@@ -237,6 +237,18 @@ def _make_rotated_pattern(w, h, style, cell, angle):
     return big.transform((w, h), Image.Transform.AFFINE, coeffs, resample=Image.Resampling.BILINEAR)
 
 
+def _extract_lineart_mask(lum):
+    """用局部暗度對比（DoG）偵測細墨線，回傳 L 遮罩（0＝背景、255＝細墨線），避免純白門檻吃掉細五官線條。"""
+    local_bg = lum.filter(ImageFilter.GaussianBlur(radius=2.2))
+    diff = ImageChops.subtract(local_bg, lum)
+    # diff / 255 in [0.045, 0.185] -> 0..255
+    lut = [
+        max(0, min(255, int(round(((i / 255.0) - 0.045) / 0.14 * 255.0))))
+        for i in range(256)
+    ]
+    return diff.point(lut)
+
+
 def _apply_screentone(rgb_img, spec):
     w, h = rgb_img.size
     lum = rgb_img.convert("L")
@@ -256,6 +268,15 @@ def _apply_screentone(rgb_img, spec):
 
     if style == "flat":
         mask = t_img
+    elif style == "crosshatch":
+        # 交叉排線（借鏡 aibrushmanga）：亮灰單向排線、暗灰加上垂直 90° 第二層交叉排線
+        p1 = _make_rotated_pattern(w, h, "hatch", spec["tone_cell"], spec["tone_angle"])
+        p2 = _make_rotated_pattern(w, h, "hatch", spec["tone_cell"], (float(spec["tone_angle"]) + 90.0) % 180.0)
+        m1 = ImageChops.subtract(t_img, p1).point(lambda v: 255 if v > 0 else 0)
+        # 第二層只在暗部（t < 0.55）出現，亮度映射到 [0, 0.55] -> [0, 255]
+        t_dark = t_img.point(lambda v: max(0, min(255, int(round(v / 0.55)))))
+        m2 = ImageChops.subtract(t_dark, p2).point(lambda v: 255 if v > 0 else 0)
+        mask = ImageChops.darker(m1, m2)
     else:
         if style == "bayer":
             pattern = _make_bayer_img(w, h)
@@ -272,6 +293,12 @@ def _apply_screentone(rgb_img, spec):
     is_white = lum.point(lambda v: 255 if v >= w_thr else 0)
     mask = ImageChops.darker(mask, not_black)
     mask = ImageChops.lighter(mask, is_white)
+
+    # 細墨線局部保護：壓回最上層（不被純白門檻吃掉，也不被網點打碎）
+    if style != "bayer":
+        line_ink = _extract_lineart_mask(lum)
+        keep_paper = ImageChops.invert(line_ink)
+        mask = ImageChops.multiply(mask, keep_paper)
 
     ink_img = Image.new("RGB", (w, h), ink)
     paper_img = Image.new("RGB", (w, h), paper)

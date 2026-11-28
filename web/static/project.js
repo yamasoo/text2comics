@@ -211,6 +211,7 @@
     const toneStyleSel = h("select", { "aria-label": "網點樣式" },
       h("option", { value: "dots" }, "圓點網點（Dots）"),
       h("option", { value: "hatch" }, "鋼筆排線（Hatching）"),
+      h("option", { value: "crosshatch" }, "交叉排線（Cross-hatching）"),
       h("option", { value: "bayer" }, "有序網點（Bayer 4×4）"),
       h("option", { value: "flat" }, "連續灰階（Flat）"));
     toneStyleSel.value = fin.tone_style || "dots";

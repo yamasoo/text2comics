@@ -332,12 +332,18 @@
           h("div", { class: "muted t2c-small sb-box" }, `框 ${(s.box || []).join(", ")}`)),
         () => { panel.sfx = panel.sfx || []; panel.sfx.push({ text: "", box: [0.7, 0.05, 0.95, 0.4] }); st.item = { key: "sfx", index: panel.sfx.length - 1 }; changed({ editor: true }); }));
 
+      const effKind = typeof panel.effect === "string" ? panel.effect : ((panel.effect && panel.effect.kind) || "none");
       editorEl.replaceChildren(
         h("div", { class: "row" }, h("h3", { class: "t2c-h2 grow" }, `第 ${st.board.pages[st.sel.pi].page} 頁第 ${panel.slot} 格`), h("code", {}, currentId())),
         h("div", { class: "sb-grid" },
           field("鏡頭", select(panel.shot || "medium", vocab.shots.map((k) => [k, `${T2C.shot[k]}（${k}）`]), (v) => { panel.shot = v; changed(); })),
           field("角度", select(panel.angle || "eye", vocab.angles.map((k) => [k, `${T2C.angle[k]}（${k}）`]), (v) => { panel.angle = v; changed(); })),
           field("地點", select(panel.location || "", vocab.locations.map((x) => [x.id, `${x.name}（${x.id}）`]), (v) => { if (v) panel.location = v; else delete panel.location; changed(); }, "（不指定）")),
+          field("漫畫效果線", select(effKind, [["none", "無"], ["focus", "放射集中線"], ["speed", "平行速度線"]], (v) => {
+            if (v === "none") delete panel.effect;
+            else panel.effect = { kind: v, center: [0.5, 0.5], clear: 0.32, density: 1.0 };
+            changed();
+          })),
           h("div", { class: "sb-span" }, field("畫面（英文，不寫角色外觀）", text(panel.scene, (v) => { panel.scene = v; }, { multi: true, rows: 3 })))),
         canvasEl,
         lists,
