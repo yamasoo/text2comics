@@ -256,6 +256,10 @@ def test_font_errors_are_readable(tmp_path):
         letter.Settings.from_config({"dialogue_font": str(tmp_path / "nope.ttf")})
     with pytest.raises(letter.LetterError, match="找不到中文字型"):
         letter.Settings.from_config({}, dirs=[])
+
+
+def test_font_size_errors_are_readable():
+    settings_or_skip()                                                        # 先找到字型才會檢查字級
     with pytest.raises(letter.LetterError, match="dialogue_pt"):
         letter.Settings.from_config({"dialogue_pt": "big"})
 
