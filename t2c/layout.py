@@ -314,10 +314,11 @@ def panel_poly_px(page, box, shape):
         if on_border:
             distances.append(0.0)
         else:
-            # 依邊的傾斜角度在 half_x（近垂直邊）與 half_y（近水平邊）間平滑插值
+            # 依邊的傾斜角度在 half_y（水平邊）與 half_x（垂直邊）間插值；用 cos²／sin² 當權重（加起來剛好 1），
+            # 斜邊的白邊才不會比兩種間距都寬（1.17 用 cos／sin 線性加權，2d 的斜白邊 37px＞段間距 34px）。
             dx, dy = abs(bx - ax) * w, abs(by - ay) * h
-            length = math.hypot(dx, dy) or 1.0
-            distances.append((dx * half_y + dy * half_x) / length)
+            length2 = dx * dx + dy * dy or 1.0
+            distances.append((dx * dx * half_y + dy * dy * half_x) / length2)
     px = [(left + x * w, top + y * h) for x, y in points]
     poly = inset_polygon(px, distances)
     rect = (round(min(p[0] for p in poly)), round(min(p[1] for p in poly)),

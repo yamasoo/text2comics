@@ -202,6 +202,16 @@
         }));
     }
 
+    function cutArea() {                                             // 斜格（V3）：這一格被切掉的部分（相對於生成的圖）
+      const page = st.board.pages[st.sel.pi];
+      const tpl = vocab.templates[page.template];
+      const i = current().slot - 1;
+      const shape = tpl && tpl.shapes && tpl.shapes[i];
+      if (!shape) return null;
+      const [x0, y0, x1, y1] = tpl.panels[i];
+      return shape.map(([x, y]) => [(x - x0) / (x1 - x0), (y - y0) / (y1 - y0)]);
+    }
+
     function changeTemplate(pi, key) {
       const page = st.board.pages[pi];
       const count = vocab.templates[key].panels.length;
@@ -393,6 +403,11 @@
       const root = svg("svg", { class: "sb-canvas", viewBox: `0 0 ${W} ${H}` });
       if (bg) root.append(svg("image", { href: T2C.img(bg, 800), x: 0, y: 0, width: W, height: H, preserveAspectRatio: "none", opacity: 0.55 }));
       else root.append(svg("rect", { x: 0, y: 0, width: W, height: H, class: "sb-bg" }));
+      const cut = cutArea();
+      if (cut) {                                                     // 多邊形以外會在組版時裁掉：蓋一層灰
+        const inside = cut.map(([x, y]) => `${x * W},${y * H}`).join(" L");
+        root.append(svg("path", { d: `M0,0H${W}V${H}H0Z M${inside}Z`, class: "sb-cut", "fill-rule": "evenodd" }));
+      }
       const boxes = [["characters", "sb-char", (c) => charName(c.id)], ["objects", "sb-obj", (o) => o.caption || "物件"], ["sfx", "sb-sfx", (s) => s.text || "狀聲詞"]];
       for (const [key, cls, label] of boxes) {
         (panel[key] || []).forEach((item, index) => {

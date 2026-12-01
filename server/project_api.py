@@ -418,6 +418,16 @@ def layouts_delete(body: dict = Body(...)):
 
 # ---- 分鏡 ------------------------------------------------------------------------
 
+def _project_candidates(proj):
+    """project.yaml 的 candidates（每格候選張數）：沒寫或寫壞＝1，超過上限夾到 1–12。"""
+    from .tasks import RENDER_MAX_CANDIDATES
+    try:
+        value = int(proj.config.get("candidates") or 1)
+    except (TypeError, ValueError):
+        value = 1
+    return max(1, min(value, RENDER_MAX_CANDIDATES))
+
+
 def _vocab(proj):
     """分鏡編輯器要的選單：角色（含服裝）、地點、模板、鏡頭、角度、對話框種類。"""
     from t2c.compile import ANGLE, BUBBLE_KINDS, SHOT
@@ -428,8 +438,8 @@ def _vocab(proj):
         "characters": [{"id": cid, "name": c.get("name", cid), "outfits": list((c.get("outfits") or {"default": ""}).keys())}
                        for cid, c in proj.characters.items()],
         "locations": [{"id": lid, "name": c.get("name", lid)} for lid, c in proj.locations.items()],
-        "templates": {k: dict({"name": t.get("name", k), "panels": t["panels"], "source": "project" if k in from_project else "builtin"},
-                              **{f: t[f] for f in ("shapes", "mood") if t.get(f)})
+        "templates": {k: {"name": t.get("name", k), "panels": t["panels"], "shapes": t.get("shapes"), "mood": t.get("mood", ""),
+                          "turn": t.get("turn", ""), "source": "project" if k in from_project else "builtin"}
                       for k, t in pages_data["templates"].items()},
         "layout": info,
         "page": {k: pages_data["page"][k] for k in ("width_mm", "height_mm")},
@@ -518,6 +528,7 @@ def panels(project: str = "", chapter_no: int = Query(1, alias="chapter"), profi
             raise ApiError(400, str(error), "bad_profile")
     data["presets"], data["default_preset"] = _presets(cfg, viewed)
     data["profiles"] = _profile_names(cfg) or [viewed["name"]]
+    data["candidates"] = _project_candidates(proj)          # 出圖頁「候選張數」欄位的提示值（project.yaml）
     data["default_profile"] = _default_profile(cfg)
     data["project_profile"] = chapter_profile["name"]
     data["profile"] = viewed["name"]

@@ -1,5 +1,25 @@
 # 更新紀錄
 
+## 1.20.0 — 2026-12-01（V6a：臉框自動偵測，嵌字優先避開真正的臉）
+
+- **選用的動漫臉框偵測**（`t2c_extra/face_detect.py`，需要 `pip install onnxruntime numpy`）：deepghs/anime_face_detection 的 YOLOv8 ONNX 模型（MIT），CPU 執行；等比縮放補灰、解碼 `(1, 5, N)`／`(1, N, 5)` 兩種輸出、NMS、換回原圖比例。`tools/qa_faces.py`：`--download` 下載模型、`<專案> <章> [--picks] [--force]` 偵測。選用依賴不進 `t2c/`。
+- **結果檔 `build/qa/chNNN.json`**（`t2c/qa.py`，標準函式庫）：每張圖的臉框（比例，相對於生成的圖）＋圖檔指紋；圖重畫後舊結果自動失效。`qa.detect_chapter()` 整章偵測，偵測過、圖沒換的略過。
+- **嵌字的臉框優先順序**：手動標的 ＞ 偵測到的 ＞ 從角色框推估。`plan` 每格多 `faces_source`。偵測過但角色框裡沒有臉（背影）時，說話者的尾巴照推估的位置指，但不避開推估的臉。
+- **介面**：嵌字分頁上方「臉框自動偵測」列（已偵測幾張、「偵測選定的圖」「偵測全部候選」）；偵測到的臉框畫藍色實線。沒裝套件或沒模型時只顯示原因。API：`GET /api/qa/status`、`POST /api/task/qa_faces`。
+- **設定**：`config.json` 多 `qa` 區塊（`face_model`、`face_variant`、`face_threshold`、`face_iou`），`config.example.json` 有範例；`models/` 加進 `.gitignore`。
+- **測試**：`tests/test_qa_faces.py`（15 項，含用 `onnx` 做一個小模型走真的 `InferenceSession`；沒裝 `numpy`／`onnxruntime`／`onnx` 的會略過）。`python -m pytest tests` → **719 passed、2 skipped**（雲端）。**真模型的準確度還沒驗**：要在你的電腦下載模型、跑一章，看臉框準不準。
+
+## 1.19.1 — 2026-12-01（R1：補回回歸測試，順手修掉測試抓到的三個退步）
+
+- **補回 5 個測試檔**（原本只在 `E:\dev\text2comics`）：`test_v1f.py`、`test_v1g.py`、`test_v3_slant.py`、`test_fingerprints.py`、`test_render_candidates.py`（`test_static_cache.py` 在 1.19.0 已補）。依 1.17 之後的版型調整：斜格多了 `3s`、`4d` 改名改形狀、每個模板都有 `mood`、間距分 `gutter_x_px`／`gutter_y_px`、候選張數改成 1–12 嚴格檢查。
+- **修：斜格白邊比段間距還寬**（`t2c/layout.panel_poly_px`）：1.17 把間距分成 x／y 後，斜邊用 cos／sin 線性加權，`2d` 的斜白邊算出 37px，比段間距 34px 還寬。改成 cos²／sin² 加權，一定落在格間距與段間距之間（`2d` 變 33px）。**直角頁完全不受影響**：新測試保證直角頁不走多邊形路徑，且 `5a` 組版結果和 1.19.0 逐位元相同。
+- **修：分鏡框編輯器的斜格灰罩不見了**（`web/static/storyboard.js`、`app.css`）：1.17 改分鏡頁時漏掉 `cutArea()`；斜格那一格的框編輯器又會把組版時裁掉的部分蓋上灰色，擺角色時看得到哪裡會被切掉。
+- **補回：`tools/fingerprints.py`**（補記出圖指紋；舊專案要「過期格」清單有效時跑一次）。
+- **分鏡 `vocab.templates` 每個模板都帶 `shapes`（直角是 `null`）、`mood`、`turn`**，前端不用再猜欄位在不在。
+- **出圖頁**：`GET /api/chapter/panels` 多回 `candidates`（`project.yaml` 的值，夾到 1–12），候選張數欄位的提示改成「專案設定（3）」。
+- **確認**：改編規劃的模板清單用 `project.pages()`，自訂版型（含 `mood`／`turn`、斜格）會送給 LLM（新測試）。
+- `python -m pytest tests` → **704 passed、2 skipped**（雲端）。
+
 ## 1.19.0 — 2026-12-01（分鏡版型庫：看現有版型的格子長相，貼上或匯入 JSON 做自訂版型）
 
 - **左欄「共用資源」多一項「分鏡版型」**（`#/layouts`，`web/static/layouts.js`）。兩個分頁：

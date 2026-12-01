@@ -31,6 +31,8 @@
 
 .lt-panel { fill: none; stroke: #2f5a7a; stroke-width: 1; stroke-dasharray: 2 4; pointer-events: none; }
 .lt-face { fill: rgba(200, 40, 40, .08); stroke: #c82828; stroke-width: 2; stroke-dasharray: 6 4; cursor: move; }
+.lt-face.lt-face-det { stroke: #2a6fb0; fill: rgba(42, 111, 176, .08); stroke-dasharray: none; }   /* V6a：偵測到的臉框 */
+.lt-facesbar { gap: 8px; font-size: .9em; }
 .lt-bubble { fill: rgba(0, 0, 0, 0); stroke: #2a6fd6; stroke-width: 2; stroke-dasharray: 6 4; cursor: move; pointer-events: all; }
 .lt-sfx { fill: rgba(230, 130, 20, .06); stroke: #e08214; stroke-width: 2; stroke-dasharray: 6 4; cursor: move; }
 .lt-handle { fill: #fff; stroke: #c82828; stroke-width: 2; cursor: nwse-resize; }
@@ -80,6 +82,7 @@ details.card[open] > summary { margin-bottom: var(--sp-3); }
 .sb-pagewrap { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: var(--sp-3); align-items: start; }
 .sb-mini { width: 100%; height: auto; }
 .sb-mini-cell rect, .sb-mini-cell polygon { fill: var(--bg-sunken); stroke: var(--fg-muted); stroke-width: .6; cursor: pointer; }
+.sb-cut { fill: rgba(60, 60, 60, .38); pointer-events: none; }   /* 斜格（V3）：組版時會被裁掉的部分 */
 .sb-mini-cell text { font-size: 7px; text-anchor: middle; fill: var(--fg-muted); pointer-events: none; }
 .sb-mini-cell.sb-sel rect, .sb-mini-cell.sb-sel polygon { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.2; }
 .sb-table { table-layout: fixed; }

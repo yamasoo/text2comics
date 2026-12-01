@@ -75,7 +75,7 @@
     // 加畫（more）與同 seed 重畫不看它。值記在瀏覽器，換頁、重新整理都還在。
     const candKey = "render.candidates";
     const candidates = h("input", { type: "number", min: 1, max: 12, step: 1, class: "t2c-num", value: FE.store.get(candKey, ""),
-      placeholder: "專案設定", "aria-label": "候選張數",
+      placeholder: `專案設定（${data.candidates || 1}）`, "aria-label": "候選張數",
       title: "每格要有幾張候選；留空＝專案設定（project.yaml 的 candidates）。出圖、補這一頁、補這一格都用這個值；加畫不受影響。",
       oninput: () => FE.store.set(candKey, candidates.value) });
     const candValue = () => {

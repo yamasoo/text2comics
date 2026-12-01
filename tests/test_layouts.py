@@ -167,3 +167,19 @@ def test_static_layouts_page_is_wired():
         assert literal in page, literal
     assert "innerHTML" not in page and "polygon" in page                    # 斜格畫多邊形
     assert "shape ? svg(\"polygon\"" in (static / "storyboard.js").read_text(encoding="utf-8")
+
+
+def test_custom_templates_reach_the_plan_prompt_with_mood_and_turn(proj):
+    """R1：改編規劃的模板清單用 project.pages()，自訂版型（含 mood／turn、斜格）也會送給 LLM。"""
+    from t2c import adapt, prompts
+    from t2c.project import Project
+    mine = dict(MY3, mood="climax", turn="before")
+    workspace.save_custom_templates(proj, json.dumps({"my3": mine, "s2": SLANT2}))
+    fresh = Project(proj.root)
+    ad = adapt.Adapter(fresh, prov=object())
+    assert "my3" in ad.pages_data["templates"]
+    text = prompts.plan_messages(fresh, "原著。", ad.pages_data)[1]["content"]
+    line = next(row for row in text.splitlines() if row.startswith("- 模板 my3"))
+    assert "高潮爆發" in line and "翻頁前" in line
+    slant = next(row for row in text.splitlines() if row.startswith("- 模板 s2"))
+    assert "被切掉" in slant

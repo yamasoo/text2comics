@@ -10,7 +10,7 @@ from fastapi import APIRouter, Body
 
 from fekit import ApiError, JobError, JobStopped
 
-from t2c import adapt, bible, comfy, compose, gpu, layout, letter, llm, render, reverse, stale, workspace
+from t2c import adapt, bible, comfy, compose, gpu, layout, letter, llm, qa, render, reverse, stale, workspace
 from t2c.compile import CompileError
 from t2c.project import ProjectError
 
@@ -646,3 +646,65 @@ def start_bible_sheet(body: dict = Body(...)):
     title = "定裝圖：%s%s" % ("、".join(ids) if ids else "全部", "（加畫 %d 張）" % more if more else "")
     return runner.start(bible_sheet_task, str(proj.root), ids, views, candidates, body.get("preset") or None,
                         bool(body.get("force")), more, str(body.get("profile") or "") or None, kind="bible", title=title).summary()
+
+
+# ---------------------------------------------------------------------------
+# 自動校對（V6，選用）：臉框偵測
+# ---------------------------------------------------------------------------
+def _face_tools(cfg):
+    """選用依賴：沒裝就回 (None, 原因)。"""
+    from t2c_extra import face_detect
+    from .common import ROOT
+    if not face_detect.available():
+        return None, face_detect.missing_hint()
+    opts = face_detect.settings_of(cfg, ROOT)
+    if not opts["model"].is_file():
+        return None, "找不到臉框偵測模型：%s（在工具資料夾執行 python tools/qa_faces.py --download）" % opts["model"]
+    return opts, ""
+
+
+def qa_faces_task(job, root, n, picks_only=False, force=False):
+    from t2c_extra import face_detect
+    proj = workspace.open_project(root)
+    cfg = config_or_fail()
+    opts, why = _face_tools(cfg)
+    if opts is None:
+        raise JobError(why)
+    try:
+        detector = face_detect.FaceDetector(opts["model"], opts["threshold"], opts["iou"])
+        result = qa.detect_chapter(
+            proj, n, detector, picks_only=picks_only, force=force, checkpoint=job.checkpoint,
+            progress=lambda i, total, name: job.set(progress=(i, total), note=name))
+    except (face_detect.FaceDetectError, qa.QaError) as error:
+        raise JobError(str(error))
+    except CORE_ERRORS as error:
+        _fail(error)
+    return _result("偵測 %d 張、略過 %d 張；找到 %d 個臉框（嵌字會優先避開）"
+                   % (result["done"], result["skipped"], result["faces"]), proj, n, ["letter", "panels"])
+
+
+@router.get("/api/qa/status")
+def qa_status(project: str, chapter: int):
+    """出圖／嵌字頁用：臉框偵測能不能用、這一章偵測了幾張。"""
+    from .common import project as open_one
+    proj = open_one(project)
+    try:
+        cfg = config()
+    except ApiError:
+        cfg = {}
+    opts, why = _face_tools(cfg)
+    try:
+        data = qa.load(proj, chapter)
+    except qa.QaError as error:
+        raise ApiError(400, str(error), "bad_qa")
+    images = qa.chapter_images(proj, chapter)
+    done = sum(1 for p in images if qa.faces_for(data, p) is not None)
+    return {"faces": {"ready": opts is not None, "reason": why, "done": done, "total": len(images),
+                      "model": data.get("faces_model", "")}}
+
+
+@router.post("/api/task/qa_faces")
+def start_qa_faces(body: dict = Body(...)):
+    proj, n = body_project(body), chapter(body.get("chapter"))
+    return runner.start(qa_faces_task, str(proj.root), n, bool(body.get("picks_only")), bool(body.get("force")),
+                        kind="qa_faces", title="第 %d 章偵測臉框" % n).summary()

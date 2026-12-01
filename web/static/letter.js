@@ -43,6 +43,17 @@
     }
   };
 
+  const FACE_TITLE = {
+    estimate: "自動推估的臉框（拖曳或縮放後改成手動）",
+    detected: "偵測到的臉框（拖曳或縮放後改成手動）",
+    manual: "臉框",
+  };
+  const FACE_NOTE = {
+    estimate: "這是從分鏡角色框推估的位置；拖曳或縮放後，這一格的臉框就改成手動。",
+    detected: "這是從出圖偵測到的臉框（V6a）；拖曳或縮放後，這一格的臉框就改成手動。",
+    manual: "手動標的臉框。",
+  };
+
   async function editor(ctx, opts) {
     const st = {
       project: opts.project,
@@ -80,6 +91,31 @@
       onchange: (event) => goto({ chapter: event.target.value, page: 1 }),
     });
 
+    // V6a：臉框自動偵測（選用；沒裝 onnxruntime 或沒下載模型時只顯示原因）。偵測到的臉框優先於從角色框推估的位置。
+    const facesBar = h("div", { class: "row lt-facesbar", hidden: true });
+    async function loadFaces() {
+      let info;
+      try {
+        info = (await FE.api("/api/qa/status", { query: { project: st.project, chapter: st.chapter }, signal: ctx.signal })).faces;
+      } catch (error) {
+        return;                                                   // 狀態拿不到不影響嵌字
+      }
+      const run = (body) => T2C.run("/api/task/qa_faces", Object.assign({ chapter: st.chapter }, body));
+      facesBar.replaceChildren(...[
+        h("span", { class: "muted" }, "臉框自動偵測："),
+        info.ready
+          ? h("span", {}, info.total ? `已偵測 ${info.done}／${info.total} 張圖` : "這一章還沒有出圖")
+          : h("span", { class: "muted", title: info.reason },
+            /pip install/.test(info.reason) ? "未啟用（沒裝 onnxruntime；滑鼠移到這裡看說明）" : "未啟用（還沒下載模型；滑鼠移到這裡看說明）"),
+        info.ready && info.total ? h("button", { class: "btn btn-sm", type: "button", title: "只偵測每一格選定的圖（快）",
+          onclick: () => run({ picks_only: true }) }, "偵測選定的圖") : null,
+        info.ready && info.total ? h("button", { class: "btn btn-sm", type: "button", title: "偵測這一章所有候選圖；偵測過、圖沒換的會略過",
+          onclick: () => run({}) }, "偵測全部候選") : null,
+        info.done ? h("span", { class: "muted" }, "（手動標的臉框優先；沒手動標的格子用偵測結果）") : null,
+      ].filter(Boolean));
+      facesBar.hidden = false;
+    }
+
     opts.mount(h("div", { class: "stack" },
       h("div", { class: "row" },
         opts.embedded ? null : h("h1", { class: "lt-title" }, "嵌字"),
@@ -96,7 +132,9 @@
         h("button", { class: "btn", type: "button", onclick: () => discard() }, "放棄修改"),
         h("button", { class: "btn btn-primary", type: "button", onclick: () => save() }, "存檔")),
       opts.embedded ? null : h("p", { class: "muted lt-path" }, st.project),
+      facesBar,
       h("div", { class: "lt-wrap" }, stage, side)));
+    loadFaces();
 
     function goto(change) {
       const next = Object.assign({ project: st.project, chapter: st.chapter, page: st.page }, change);
@@ -273,10 +311,10 @@
 
     function faceNode(panel, face, index, u) {
       const [x0, y0, x1, y1] = face;
-      const box = svg("rect", { class: ["lt-face", isSel("face", panel.id, index) && "lt-sel"], x: x0, y: y0, width: x1 - x0, height: y1 - y0, "vector-effect": "non-scaling-stroke" });
+      const box = svg("rect", { class: ["lt-face", panel.faces_source === "detected" && "lt-face-det", isSel("face", panel.id, index) && "lt-sel"], x: x0, y: y0, width: x1 - x0, height: y1 - y0, "vector-effect": "non-scaling-stroke" });
       const corner = handle(x1, y1, u);
       const group = svg("g", {}, box, corner,
-        svg("title", {}, panel.faces_auto ? "自動推估的臉框（拖曳或縮放後改成手動）" : "臉框"));
+        svg("title", {}, FACE_TITLE[panel.faces_source] || (panel.faces_auto ? FACE_TITLE.estimate : FACE_TITLE.manual)));
       const commit = (next) => {
         const faces = panel.faces.map((f, i) => boxRatio(panel, i === index ? next : f));
         entry(panel.id).faces = faces;
@@ -433,7 +471,7 @@
       const index = st.sel.index;
       return h("div", { class: "card card-flat stack" },
         h("p", { class: "card-title" }, `臉框（${panel.id} 第 ${index + 1} 個）`),
-        h("p", { class: "muted" }, panel.faces_auto ? "這是從分鏡角色框推估的位置；拖曳或縮放後，這一格的臉框就改成手動。" : "手動標的臉框。"),
+        h("p", { class: "muted" }, FACE_NOTE[panel.faces_source] || (panel.faces_auto ? FACE_NOTE.estimate : FACE_NOTE.manual)),
         h("button", {
           class: "btn btn-sm btn-danger", type: "button",
           onclick: () => {
