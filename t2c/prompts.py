@@ -126,7 +126,15 @@ def panel_shapes(pages_data, key):
     return out
 
 
-MOOD_TEXT = {"action": "斜格・動作"}
+MOOD_TEXT = {
+    "action": "斜格・動作",
+    "quiet": "日常",
+    "reveal": "揭示・登場",
+    "suspense": "懸念",
+    "climax": "高潮爆發",
+    "montage": "蒙太奇",
+}
+TURN_TEXT = {"before": "翻頁前", "after": "翻頁後"}
 
 
 def template_catalog(pages_data):
@@ -135,8 +143,15 @@ def template_catalog(pages_data):
     for key, tpl in pages_data["templates"].items():
         shapes = panel_shapes(pages_data, key)
         cells = "；".join("%d 格 %s·%s" % (i, p, s) for i, (p, s) in enumerate(shapes, 1))
-        mood = MOOD_TEXT.get(tpl.get("mood"), tpl.get("mood"))
-        lines.append("- 模板 %s「%s」%s共 %d 格：%s" % (key, tpl.get("name", ""), "（%s）" % mood if mood else "", len(tpl["panels"]), cells))
+        tags = []
+        raw_mood = tpl.get("mood")
+        if raw_mood and raw_mood != "any":
+            tags.append(MOOD_TEXT.get(raw_mood, raw_mood))
+        raw_turn = tpl.get("turn")
+        if raw_turn:
+            tags.append(TURN_TEXT.get(raw_turn, raw_turn))
+        tag_str = "（%s）" % "／".join(tags) if tags else ""
+        lines.append("- 模板 %s「%s」%s共 %d 格：%s" % (key, tpl.get("name", ""), tag_str, len(tpl["panels"]), cells))
     return "\n".join(lines)
 
 
@@ -235,9 +250,10 @@ _PLAN_RULES = """# 任務：改編規劃
 ## 改編原則
 1. **忠於原著**：不新增原著沒有的情節、角色、設定；因果關係與關鍵台詞要保留。可以刪、可以併，不可以改劇情。
 2. **漫畫靠畫面說故事**：原著的心理描寫、環境描寫，能變成表情、動作、場景的就畫出來；必要時才用旁白或心聲。
-3. **一頁一個小節奏與翻頁懸念（めくり）**：每頁有它的作用（建立場景／衝突升高／轉折／收尾）。日式右翻雙頁攤開時，**偶數頁是左頁（翻頁前）**，頁末最後一格最適合放懸念、轉折或衝擊台詞，讓讀者翻到下一個奇數頁（右頁）第一格的大格承接視覺爆發。
-4. **格數與大小格對比**：對話密集、情緒細膩的頁用 4–6 格；大場面、重要轉折用 1–3 格；**避免連續兩頁都塞滿 5–6 格均分模板**（容易擁擠），善用「一大配多小」非均分模板（如 `3b`、`4b`、`5b`）拉開大小格對比與呼吸空間。
-   標「斜格・動作」的模板只用在打鬥、追逐、衝突爆發、情緒崩潰這類高張力的頁；日常、對話、說明的頁用直角模板。一章裡斜格頁不要超過三成。
+3. **一頁一個小節奏與翻頁懸念（めくり）**：每頁有它的作用（建立場景／衝突升高／轉折／收尾）。日式右翻雙頁攤開時，**偶數頁是左頁（翻頁前）**，頁末最後一格最適合放懸念、轉折或衝擊台詞（如 `2hb` 標「翻頁前」），讓讀者翻到下一個奇數頁（右頁）第一格的大格承接視覺爆發（如 `1`、`3c`、`4b` 標「翻頁後」）。
+4. **格數與大小格對比（壓低標準十字切線比率）**：對話密集、情緒細膩的頁用 4–6 格；大場面、重要轉折用 1–3 格；**避免連續兩頁都塞滿 5–6 格高密度版型**。
+   **優先選無十字切線的錯位、大格或微斜模板**（日常對話與節奏推進用 `2v`、`3a`、`3b`、`3c`、`3e`、`3t`、`3v`、`4b`、`4c`、`4e`、`4f`、`4g`、`4h`、`4sl`、`4sr`、`5a`、`5b`、`5c`、`6b` 輪流變化，左斜／右斜微傾模板也適合日常與劇情轉折；鋪墊後大格爆發可用 `3e`、`4h`）；`4a`、`6a` 屬於標準十字切線（十字切り），容易讓視線停頓，**整章原則上不超過 15%%**（只在刻意營造僵硬、平行對照或四格節奏時用）。
+   標「斜格・動作」的模板（`2d`、`3d`、`3s`、`4d`、`5d`）只用在打鬥、追逐、衝突爆發、情緒崩潰這類高張力的頁；一章裡動作斜格頁不要超過三成。
 5. **一格只放一個瞬間**：一格裡的動作與台詞要能在同一個畫面裡成立，台詞每格最多 %(max)d 個對話框。
 6. **角色只能用聖經裡的 id**。原著出現、但聖經沒有角色卡的人物，不要放進格子，把名字列在 unlisted_characters。
 7. 被你刪掉或大幅濃縮的原著內容，簡短列在 omitted（一句話寫明刪了什麼、為什麼），方便人工檢查。

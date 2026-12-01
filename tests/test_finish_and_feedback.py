@@ -339,3 +339,83 @@ def test_manga_grammar_gutters_templates_bleed_flashback_and_pacing(tmp_path):
     }
     img_bleed, _ = compose.compose_page(proj, 1, page_bleed, pages_data, picks={})
     assert img_bleed.getpixel((2, 2)) == (160, 160, 160)
+
+
+def test_staggered_and_gentle_slant_templates_have_no_cross_cut():
+    from t2c import check, layout
+
+    pages_data = layout.load_pages()
+    tpls = pages_data["templates"]
+    assert check._has_cross_cut(tpls["4a"]) is True
+    assert check._has_cross_cut(tpls["6a"]) is True
+    for key in ("4b", "4c", "4e", "4sl", "4sr", "5b", "5c", "6b"):
+        assert key in tpls
+        assert check._has_cross_cut(tpls[key]) is False
+
+    # 4 頁中 2 頁用 4a（50% > 20%）會觸發十字切線比率提醒
+    heavy_cross = {"pages": [
+        {"page": 1, "template": "4a", "panels": [{"slot": i, "shot": "medium"} for i in range(1, 5)]},
+        {"page": 2, "template": "4a", "panels": [{"slot": i, "shot": "close"} for i in range(1, 5)]},
+        {"page": 3, "template": "4c", "panels": [{"slot": i, "shot": "wide"} for i in range(1, 5)]},
+        {"page": 4, "template": "4sl", "panels": [{"slot": i, "shot": "medium"} for i in range(1, 5)]},
+    ]}
+    warns = check.check_pacing(heavy_cross, pages_data)
+    assert any("標準十字切線模板" in w.message for w in warns)
+
+    # 全部用無十字錯位／微斜模板則不會觸發
+    clean_board = {"pages": [
+        {"page": 1, "template": "4c", "panels": [{"slot": i, "shot": "wide"} for i in range(1, 5)]},
+        {"page": 2, "template": "4sl", "panels": [{"slot": i, "shot": "close"} for i in range(1, 5)]},
+        {"page": 3, "template": "4sr", "panels": [{"slot": i, "shot": "medium"} for i in range(1, 5)]},
+        {"page": 4, "template": "6b", "panels": [{"slot": i, "shot": "close"} for i in range(1, 7)]},
+    ]}
+    warns2 = check.check_pacing(clean_board, pages_data)
+    assert not any("標準十字切線模板" in w.message for w in warns2)
+
+
+def test_no_template_has_equal_50_50_or_33_33_33_splits():
+    from t2c import layout
+
+    pages_data = layout.load_pages()
+    for key, tpl in pages_data["templates"].items():
+        shapes = layout.template_shapes(tpl)
+        # 1) 直角格不可有 0.50 切線或 33/33/33 等分
+        for box, shape in zip(tpl["panels"], shapes):
+            if shape is None:
+                x0, y0, x1, y1 = box
+                assert abs(x1 - x0 - 0.5) > 1e-3, f"{key} has 50% width: {box}"
+                assert abs(y1 - y0 - 0.5) > 1e-3, f"{key} has 50% height: {box}"
+        # 2) 兩格模板不可 50/50 等面積
+        if len(tpl["panels"]) == 2:
+            areas = [
+                abs(layout._signed_area(s)) if s is not None else (b[2] - b[0]) * (b[3] - b[1])
+                for b, s in zip(tpl["panels"], shapes)
+            ]
+            assert abs(areas[0] - areas[1]) > 0.02, f"{key} has equal 50/50 areas: {areas}"
+
+    # 3) 47:53 與 53:47 水平非均勻配比需成對存在
+    y_splits = {
+        round(box[3] - box[1], 2)
+        for tpl in pages_data["templates"].values()
+        for box in tpl["panels"]
+        if box[1] == 0 and box[3] < 1
+    }
+    assert 0.47 in y_splits and 0.53 in y_splits
+
+
+def test_template_turn_validation_and_catalog_tags():
+    from t2c import layout, prompts
+
+    pages_data = layout.load_pages()
+    assert len(pages_data["templates"]) >= 29
+    cat = prompts.template_catalog(pages_data)
+    assert "模板 2hb「上大下窄（翻頁鉤：底部窄條留懸念）」（懸念／翻頁前）" in cat
+    assert "模板 3c「右長左二（登場／特寫，大格先讀）」（揭示・登場／翻頁後）" in cat
+    assert "模板 4h「右三左長（累積→爆發，大格最後讀）」（高潮爆發）" in cat
+
+    bad = {
+        "page": pages_data["page"],
+        "templates": {"bad": {"name": "壞掉", "turn": "middle", "panels": [[0, 0, 1, 1]]}},
+    }
+    with pytest.raises(layout.LayoutError, match="turn"):
+        layout.validate_pages(bad)

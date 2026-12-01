@@ -80,6 +80,8 @@ def _check_templates(templates, label):
             check_box(box, "%s：模板「%s」第 %d 格" % (label, key, i))
         if "mood" in tpl and not isinstance(tpl["mood"], str):
             raise LayoutError("%s：模板「%s」的 mood 要是字串（例如 \"action\"）：%r" % (label, key, tpl["mood"]))
+        if "turn" in tpl and tpl["turn"] not in ("before", "after"):
+            raise LayoutError("%s：模板「%s」的 turn 只能是 \"before\" 或 \"after\"：%r" % (label, key, tpl["turn"]))
         shapes = tpl.get("shapes")
         if shapes is not None:
             if not isinstance(shapes, list) or len(shapes) != len(panels):
