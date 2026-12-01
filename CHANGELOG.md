@@ -1,5 +1,15 @@
 # 更新紀錄
 
+## 1.17.0 之後（還沒升版號，2026-12-01）
+
+`t2c/__init__.py` 仍是 1.17.0。t2vn 的 `vendor/t2c` 已同步到最後一個（`34fe14f`）。
+
+- **模板擴到 31 個**（`d37fb73`、`533e072`，`t2c/data/pages.json`、`t2c/layout.py`、`t2c/check.py`）：直角模板改用 47:53／53:47 不對稱分割；新增 `2v`、`2hb`、`3c`、`3e`、`3t`、`3v`、`4c`、`4e`、`4f`、`4g`、`4h`、`4sl`、`4sr`、`5c`、`6b`、`3s` 等；`4a`／`6a` 改成成對的錯位版本（`4ab`、`6ab`），沒有十字切線；`4d` 拿掉十字。模板的 `mood` 擴成七種（`quiet`、`reveal`、`suspense`、`climax`、`action`、`montage`、`any`），新增 `turn`（`before`／`after`，其他值報錯）。檢查：整章 4 頁以上、十字切線模板超過 20% 時提醒。
+- **設定頁存檔清掉失效的 `render.profile`**（`2ef6efd`）：profile 被刪或改名後，出圖自動退回預設 profile，不再報錯。
+- **移植 t2vn 漫畫介面**（`88ef339`）：專案頁分三個子分頁；色表色塊按鈕；`project.yaml` 的 `loras`／`lora_mode`（`POST /api/project/loras`）與 `lettering`（`POST /api/project/lettering`）；出圖頁篩選與刪除候選（`POST /api/chapter/renders/delete`）；章節「從某階段重跑」（連下游一起）。
+- **分鏡存檔保留頁面的 `bg`**（`34fe14f`）：之前 `normalize_storyboard` 會把回憶頁的 `bg: "black"` 丟掉。
+- **文件**（2026-12-01，只動文件）：`docs/02_資料格式.md` 補上 1.14.0–1.17.0 的欄位（`shapes`、`version.txt`、`finish`、`effect`、`border`、`bg`、`turn`、`gutter_x_px`／`gutter_y_px`、專案 LoRA 與嵌字、ZIP，以及節奏檢查）。
+
 ## 1.17.0 — 2026-12-01（漫畫分鏡文法與商業版型升級：段間距＞格間距、一大配多小模板、無框出血格、回憶黑底頁、節奏健檢、雙頁攤開預覽）
 
 借鏡《マンガの原理》、《空想圏域の作り方 #10 コマ割り編》與樹狀版型研究，強化 `text2comics` 的日漫分格與閱讀節奏：
