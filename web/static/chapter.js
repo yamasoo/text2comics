@@ -47,6 +47,30 @@
       try { env = await T2C.get("/api/env", {}, ctx); } catch (error) { if (error.name === "AbortError") return; }
       T2C.batchDialog(n, env);
     };
+    const LLM_FLOW = ["annotate", "plan", "script", "storyboard"];
+    const LLM_NAME = { annotate: "切對話", plan: "規劃", script: "劇本", storyboard: "分鏡" };
+    const rerunFrom = async (startStage) => {
+      const idx = LLM_FLOW.indexOf(startStage);
+      if (idx < 0) return;
+      const stages = LLM_FLOW.slice(idx);
+      const label = stages.map((s) => LLM_NAME[s]).join(" → ");
+      const ok = await FE.confirm(
+        `確定要覆蓋並依序重跑：${label}？（這幾個階段現有的文字檔會被覆蓋）`,
+        { ok: "覆蓋並重跑", danger: true },
+      );
+      if (!ok) return;
+      T2C.run("/api/task/batch", { chapter: n, stages, force: true });
+    };
+    const rerunBar = st && st.source_chars !== null
+      ? h("div", { class: "row t2c-tight", style: { flexWrap: "wrap", alignItems: "center" } },
+          h("span", { class: "muted t2c-small" }, "從指定階段往下重跑："),
+          ...LLM_FLOW.map((stage, idx) => h("button", {
+            class: "btn btn-sm btn-ghost",
+            type: "button",
+            title: `覆蓋並從「${LLM_NAME[stage]}」一路重跑到「分鏡」`,
+            onclick: () => rerunFrom(stage),
+          }, idx === LLM_FLOW.length - 1 ? "只重跑分鏡" : `從${LLM_NAME[stage]}往下`)))
+      : null;
     ctx.view(h("div", { class: "stack t2c-page" },
       h("div", { class: "row" },
         h("h1", { class: "t2c-title grow" }, `第 ${n} 章`, st && st.title ? `　${st.title}` : ""),
@@ -54,6 +78,7 @@
         next ? h("a", { class: "btn btn-sm btn-ghost", href: FE.hash("chapter", next, { tab }) }, `第 ${next} 章 →`) : null,
         h("button", { class: "btn", type: "button", onclick: batch, title: "規劃 → 劇本 → 分鏡 → 出圖 → 輸出頁面" }, "整章批次…")),
       h("div", { class: "row t2c-tight" }, stageChips(st)),
+      rerunBar,
       h("nav", { class: "tabs", role: "tablist" }, TABS.map(([key, label]) => h("a", {
         class: ["tab", key === tab && "active"], role: "tab", "aria-selected": key === tab ? "true" : "false",
         href: FE.hash("chapter", n, { tab: key }),

@@ -201,7 +201,7 @@
       colors: ["#141414", "#555555", "#B8B8B8", "#FFFFFF"], dither: 0.05, blend: 1.0,
     }, (data.config && data.config.finish) || {});
 
-    const presetSel = h("select", { "aria-label": "色表／網點預設檔" }, h("option", { value: "" }, "載入預設中…"));
+    let activePreset = fin.preset || "";
     const modeSel = h("select", { "aria-label": "組版後處理模式" },
       h("option", { value: "off" }, "關閉（保留原圖色彩）"),
       h("option", { value: "screentone" }, "程序化漫畫網點（Screentone）"),
@@ -221,17 +221,36 @@
     const angleIn = numInput(fin.tone_angle, 5, 0, 90);
     const blackIn = numInput(fin.black_cut, 0.02, 0, 0.7);
     const whiteIn = numInput(fin.white_cut, 0.02, 0.3, 1);
-    const inkIn = h("input", { type: "text", value: fin.ink_color || "#141414", spellcheck: "false", style: { width: "7rem" } });
-    const paperIn = h("input", { type: "text", value: fin.paper_color || "#FFFFFF", spellcheck: "false", style: { width: "7rem" } });
+
+    const makeColorPair = (initial) => {
+      const hex = /^#[0-9a-fA-F]{6}$/.test(initial || "") ? initial.toUpperCase() : "#141414";
+      const text = h("input", { type: "text", value: hex, spellcheck: "false", style: { width: "6.5rem" } });
+      const picker = h("input", { type: "color", value: hex, style: { width: "2rem", height: "1.9rem", padding: "0", border: "none", background: "none", cursor: "pointer" } });
+      picker.addEventListener("input", () => { text.value = picker.value.toUpperCase(); renderSwatches(); });
+      text.addEventListener("input", () => {
+        const v = text.value.trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(v)) picker.value = v;
+        renderSwatches();
+      });
+      return { text, picker, set: (v) => { const c = /^#[0-9a-fA-F]{6}$/.test(v || "") ? v.toUpperCase() : "#141414"; text.value = c; picker.value = c; } };
+    };
+    const inkPair = makeColorPair(fin.ink_color || "#141414");
+    const paperPair = makeColorPair(fin.paper_color || "#FFFFFF");
     const colorsIn = h("input", { type: "text", class: "grow", value: (fin.colors || []).join(", "), spellcheck: "false", placeholder: "#141414, #555555, #B8B8B8, #FFFFFF" });
     const ditherIn = numInput(fin.dither, 0.01, 0, 0.25);
     const blendIn = numInput(fin.blend, 0.05, 0, 1);
     const descEl = h("p", { class: "muted t2c-small" }, "在組版縮放後、疊上對話框前套用；調整後無需重跑 ComfyUI，直接看頁面預覽或重新輸出頁面即可生效。");
-    const swatches = h("div", { class: "row" });
+    const swatches = h("div", { class: "row t2c-tight" });
+    const presetBar = h("div", { class: "row t2c-tight", style: { flexWrap: "wrap" } }, h("span", { class: "muted t2c-small" }, "載入色表預設中…"));
+
+    const swatchDots = (colors) => h("span", { style: { display: "inline-flex", gap: "2px", verticalAlign: "middle", marginRight: "4px" } },
+      (colors || []).slice(0, 6).map((c) => h("span", {
+        style: { display: "inline-block", width: "10px", height: "10px", borderRadius: "50%", background: c, border: "1px solid rgba(128,128,128,.45)" },
+      })));
 
     const renderSwatches = () => {
       const codes = modeSel.value === "screentone"
-        ? [inkIn.value.trim(), paperIn.value.trim()]
+        ? [inkPair.text.value.trim(), paperPair.text.value.trim()]
         : colorsIn.value.split(/[\s,，;；\n]+/).map((s) => s.trim()).filter(Boolean);
       swatches.replaceChildren(...codes.filter((c) => /^#?[0-9a-fA-F]{6}$/.test(c)).map((c) => {
         const hex = c.startsWith("#") ? c.toUpperCase() : `#${c.toUpperCase()}`;
@@ -247,8 +266,8 @@
         h("label", { class: "field" }, "黑切（0–0.7）", blackIn),
         h("label", { class: "field" }, "白切（0.3–1）", whiteIn)),
       h("div", { class: "row" },
-        h("label", { class: "field" }, "墨色 Hex", inkIn),
-        h("label", { class: "field" }, "紙色 Hex", paperIn)));
+        h("label", { class: "field" }, "墨色", h("div", { class: "row t2c-tight" }, inkPair.picker, inkPair.text)),
+        h("label", { class: "field" }, "紙色", h("div", { class: "row t2c-tight" }, paperPair.picker, paperPair.text))));
 
     const palBox = h("div", { class: "row" },
       h("label", { class: "field grow" }, "色碼清單（逗號分隔 Hex）", colorsIn),
@@ -258,46 +277,53 @@
       h("label", { class: "field" }, "套用強度（0–1）", blendIn),
       swatches);
 
+    let palettes = {};
+    const drawPresetBar = () => {
+      const entries = Object.entries(palettes);
+      if (!entries.length) return;
+      presetBar.replaceChildren(...entries.map(([id, p]) => {
+        const active = activePreset === id && modeSel.value === p.mode;
+        return h("button", {
+          class: active ? "btn btn-sm btn-primary" : "btn btn-sm",
+          type: "button",
+          title: p.description || p.name || id,
+          onclick: () => {
+            activePreset = id;
+            modeSel.value = p.mode || "off";
+            toneStyleSel.value = p.tone_style || "dots";
+            cellIn.value = String(p.tone_cell ?? 4.5);
+            angleIn.value = String(p.tone_angle ?? 45);
+            blackIn.value = String(p.black_cut ?? 0.18);
+            whiteIn.value = String(p.white_cut ?? 0.86);
+            inkPair.set(p.ink_color || "#141414");
+            paperPair.set(p.paper_color || "#FFFFFF");
+            colorsIn.value = (p.colors || []).join(", ");
+            ditherIn.value = String(p.dither ?? 0.05);
+            blendIn.value = String(p.blend ?? 1.0);
+            if (p.description) descEl.textContent = p.description;
+            syncVisibility();
+          },
+        }, swatchDots(p.colors || [p.ink_color, p.paper_color].filter(Boolean)), p.name || id);
+      }));
+    };
+
     const syncVisibility = () => {
       const m = modeSel.value;
       toneBox.hidden = m !== "screentone";
       palBox.hidden = m !== "palette";
       commonRow.hidden = m === "off";
       renderSwatches();
+      drawPresetBar();
     };
     modeSel.addEventListener("change", syncVisibility);
-    inkIn.addEventListener("input", renderSwatches);
-    paperIn.addEventListener("input", renderSwatches);
     colorsIn.addEventListener("input", renderSwatches);
 
-    let palettes = {};
     FE.api("/api/finish/palettes", { signal: ctx.signal }).then((reply) => {
       palettes = (reply && reply.palettes) || {};
-      presetSel.replaceChildren(
-        h("option", { value: "" }, "— 套用內建色表／網點預設 —"),
-        ...Object.entries(palettes).map(([id, p]) => h("option", { value: id }, p.name || id)));
-      if (fin.preset && palettes[fin.preset]) presetSel.value = fin.preset;
+      drawPresetBar();
     }).catch((err) => {
       if (err.name === "AbortError") return;
-      presetSel.replaceChildren(h("option", { value: "" }, "讀不到預設清單"));
-    });
-
-    presetSel.addEventListener("change", () => {
-      const p = palettes[presetSel.value];
-      if (!p) return;
-      modeSel.value = p.mode || "off";
-      toneStyleSel.value = p.tone_style || "dots";
-      cellIn.value = String(p.tone_cell ?? 4.5);
-      angleIn.value = String(p.tone_angle ?? 45);
-      blackIn.value = String(p.black_cut ?? 0.18);
-      whiteIn.value = String(p.white_cut ?? 0.86);
-      inkIn.value = p.ink_color || "#141414";
-      paperIn.value = p.paper_color || "#FFFFFF";
-      colorsIn.value = (p.colors || []).join(", ");
-      ditherIn.value = String(p.dither ?? 0.05);
-      blendIn.value = String(p.blend ?? 1.0);
-      if (p.description) descEl.textContent = p.description;
-      syncVisibility();
+      presetBar.replaceChildren(h("span", { class: "muted t2c-small" }, "讀不到預設清單"));
     });
 
     const saveBtn = h("button", { class: "btn btn-primary btn-sm", type: "button" }, "儲存組版後處理");
@@ -306,14 +332,14 @@
       try {
         const payload = {
           mode: modeSel.value,
-          preset: presetSel.value || "",
+          preset: activePreset || "",
           tone_style: toneStyleSel.value,
           tone_cell: Number(cellIn.value),
           tone_angle: Number(angleIn.value),
           black_cut: Number(blackIn.value),
           white_cut: Number(whiteIn.value),
-          ink_color: inkIn.value.trim(),
-          paper_color: paperIn.value.trim(),
+          ink_color: inkPair.text.value.trim(),
+          paper_color: paperPair.text.value.trim(),
           colors: colorsIn.value,
           dither: Number(ditherIn.value),
           blend: Number(blendIn.value),
@@ -331,13 +357,134 @@
     return h("section", { class: "card stack" },
       h("div", { class: "row" },
         h("h2", { class: "card-title grow" }, "組版後處理（網點／限定色碼表）"),
-        presetSel,
         saveBtn),
       h("div", { class: "row" }, h("label", { class: "field" }, "模式", modeSel)),
+      h("div", { class: "stack t2c-tight" },
+        h("span", { class: "muted t2c-small" }, "快速套用主流漫畫／藝術色表預設："),
+        presetBar),
       toneBox,
       palBox,
       commonRow,
       descEl);
+  }
+
+  /* ──────────────── 專案專屬 LoRA（疊加／取代 ComfyUI profile） ──────────────── */
+
+  function lorasCard(ctx, data) {
+    const cfg = data.config || {};
+    let rows = (Array.isArray(cfg.loras) ? cfg.loras : []).map((x) => ({
+      name: String(x.name || ""),
+      strength: Number(x.strength ?? 1.0),
+      on: x.on !== false,
+    }));
+    let mode = cfg.lora_mode === "replace" ? "replace" : "append";
+    let comfyLoras = [];
+    const tableHost = h("div");
+    const fetchStatus = h("span", { class: "muted t2c-small" });
+    const modeSel = h("select", { "aria-label": "專案 LoRA 模式", onchange: () => { mode = modeSel.value; } },
+      h("option", { value: "append", selected: mode === "append" }, "疊加在全域 profile LoRA 之後（append）"),
+      h("option", { value: "replace", selected: mode === "replace" }, "取代全域 profile LoRA（replace）"));
+
+    const drawTable = () => {
+      if (!rows.length) {
+        tableHost.replaceChildren(h("p", { class: "muted t2c-small" }, "目前沒有專案專屬 LoRA（直接使用 ComfyUI profile 的設定）。"));
+        return;
+      }
+      const listId = "t2c-proj-loras-datalist";
+      const datalist = comfyLoras.length
+        ? h("datalist", { id: listId }, comfyLoras.map((n) => h("option", { value: n })))
+        : null;
+      tableHost.replaceChildren(
+        datalist,
+        h("div", { class: "table-wrap" }, h("table", { class: "table" },
+          h("thead", {}, h("tr", {}, ["啟用", "LoRA 檔名（含子資料夾）", "強度", ""].map((t) => h("th", {}, t)))),
+          h("tbody", {}, rows.map((row, idx) => h("tr", {},
+            h("td", {}, h("input", { type: "checkbox", checked: row.on, onchange: (e) => { row.on = e.target.checked; } })),
+            h("td", {}, h("input", { type: "text", value: row.name, list: comfyLoras.length ? listId : undefined,
+              placeholder: "例如 style/manga_ink.safetensors", style: { width: "100%" },
+              oninput: (e) => { row.name = e.target.value; } })),
+            h("td", {}, h("input", { type: "number", step: "0.05", min: "-2", max: "2", value: String(row.strength),
+              style: { width: "5.5rem" }, oninput: (e) => { row.strength = Number(e.target.value); } })),
+            h("td", {}, h("button", { class: "btn btn-sm btn-ghost", type: "button", onclick: () => { rows.splice(idx, 1); drawTable(); } }, "刪除"))))))));
+    };
+    drawTable();
+
+    const saveBtn = h("button", { class: "btn btn-primary btn-sm", type: "button" }, "儲存專案 LoRA");
+    saveBtn.addEventListener("click", async () => {
+      saveBtn.disabled = true;
+      try {
+        await T2C.post("/api/project/loras", { loras: rows, lora_mode: mode }, ctx);
+        FE.toast("已儲存專案 LoRA 設定", "ok");
+      } catch (err) { FE.fail(err); } finally { saveBtn.disabled = false; }
+    });
+
+    return h("section", { class: "card stack" },
+      h("div", { class: "row" },
+        h("h2", { class: "card-title grow" }, "專案專屬 LoRA"),
+        saveBtn),
+      h("div", { class: "row" }, h("label", { class: "field" }, "套用模式", modeSel)),
+      tableHost,
+      h("div", { class: "row t2c-tight" },
+        h("button", { class: "btn btn-sm", type: "button", onclick: () => { rows.push({ name: "", strength: 1.0, on: true }); drawTable(); } }, "新增 LoRA"),
+        h("button", { class: "btn btn-sm btn-ghost", type: "button", onclick: async () => {
+          fetchStatus.textContent = "抓清單中…";
+          try {
+            const m = await FE.api("/api/comfy/models", { signal: ctx.signal });
+            comfyLoras = (m && m.lora) || [];
+            fetchStatus.textContent = m && m.ok ? `✓ 抓到 ${comfyLoras.length} 個 LoRA` : (m && m.message) || "抓不到清單";
+            drawTable();
+          } catch (err) {
+            if (err.name === "AbortError") return;
+            fetchStatus.textContent = `✕ ${err.message}`;
+          }
+        } }, "抓 ComfyUI LoRA 清單"),
+        fetchStatus));
+  }
+
+  /* ──────────────── 專案嵌字與字型預設 ──────────────── */
+
+  function letteringCard(ctx, data) {
+    const letCfg = (data.config && data.config.lettering) || {};
+    const vertical = h("input", { type: "checkbox", checked: letCfg.vertical !== false });
+    const dialoguePt = h("input", { type: "number", step: "0.5", min: "4", max: "30", value: letCfg.dialogue_pt ?? "", placeholder: "預設 9", style: { width: "6rem" } });
+    const narrationPt = h("input", { type: "number", step: "0.5", min: "4", max: "30", value: letCfg.narration_pt ?? "", placeholder: "預設 8.5", style: { width: "6rem" } });
+    const fontIn = (key, label) => {
+      const inp = h("input", { type: "text", value: letCfg[key] || "", placeholder: "留空＝沿用 config.json 全域字型（例如 NotoSansTC-Regular.otf）", class: "grow" });
+      return { inp, row: h("label", { class: "field" }, label, inp) };
+    };
+    const fDialogue = fontIn("dialogue_font", "對白字型");
+    const fShout = fontIn("shout_font", "喊叫字型");
+    const fNarration = fontIn("narration_font", "旁白字型");
+    const fSfx = fontIn("sfx_font", "狀聲詞字型");
+
+    const saveBtn = h("button", { class: "btn btn-primary btn-sm", type: "button" }, "儲存嵌字與字型");
+    saveBtn.addEventListener("click", async () => {
+      saveBtn.disabled = true;
+      try {
+        const payload = {
+          vertical: vertical.checked,
+          dialogue_pt: dialoguePt.value.trim() === "" ? null : Number(dialoguePt.value),
+          narration_pt: narrationPt.value.trim() === "" ? null : Number(narrationPt.value),
+          dialogue_font: fDialogue.inp.value.trim(),
+          shout_font: fShout.inp.value.trim(),
+          narration_font: fNarration.inp.value.trim(),
+          sfx_font: fSfx.inp.value.trim(),
+        };
+        await T2C.post("/api/project/lettering", { lettering: payload }, ctx);
+        FE.toast("已儲存專案嵌字與字型設定", "ok");
+      } catch (err) { FE.fail(err); } finally { saveBtn.disabled = false; }
+    });
+
+    return h("section", { class: "card stack" },
+      h("div", { class: "row" },
+        h("h2", { class: "card-title grow" }, "嵌字與字型（覆蓋全域預設）"),
+        saveBtn),
+      h("p", { class: "muted t2c-small" }, "這裡的設定寫入 project.yaml 的 lettering，只影響這部作品；留空欄位會自動沿用「設定」頁的全域字型。"),
+      h("div", { class: "row" },
+        h("label", { class: "check" }, vertical, "直排（日漫由右至左）"),
+        h("label", { class: "field" }, "對白字級（pt）", dialoguePt),
+        h("label", { class: "field" }, "旁白字級（pt）", narrationPt)),
+      fDialogue.row, fShout.row, fNarration.row, fSfx.row);
   }
 
   /* ──────────────── 匯入整本切章（/api/import/plan → /api/import/commit） ──────────────── */
@@ -517,25 +664,60 @@
       h("td", { class: "num" }, c.pages_out ? `${c.pages_out} 頁` : h("span", { class: "muted" }, "－"))));
     const b = data.bible;
     const drafts = b.drafts.character.length + b.drafts.location.length;
-    return h("div", { class: "stack" },
-      h("div", { class: "row" },
-        h("h1", { class: "t2c-title grow" }, `《${data.title}》`),
-        h("button", { class: "btn", type: "button", onclick: () => importDialog(ctx) }, "匯入整本切章…"),
-        h("button", { class: "btn btn-primary", type: "button", onclick: () => addChapter(data.chapters) }, "新增一章")),
-      h("p", { class: "muted t2c-small" }, data.root),
+    const SUBTABS = [["overview", "總覽"], ["style", "畫風與出圖"], ["lettering", "嵌字與字型"]];
+    const TAB_KEY = "project.subtab";
+    let activeTab = FE.store.get(TAB_KEY, "overview");
+    if (!SUBTABS.some(([k]) => k === activeTab)) activeTab = "overview";
+
+    const paneOverview = h("div", { class: "stack" },
       h("section", { class: "card stack" },
         h("h2", { class: "card-title" }, "章節與進度"),
         data.chapters.length ? h("div", { class: "table-wrap" }, h("table", { class: "table" },
           h("thead", {}, h("tr", {}, ["章", "標題", "原著", "規劃", "劇本", "分鏡", "已出圖", "已選圖", "頁面"].map((t) => h("th", {}, t)))),
           h("tbody", {}, rows)))
           : h("div", { class: "empty" }, "還沒有章節。按「新增一章」貼上第一章的原著，或按「匯入整本切章…」一次切完整本。")),
-      styleCard(ctx, data),
-      finishCard(ctx, data),
       h("section", { class: "card stack" },
         h("div", { class: "row" }, h("h2", { class: "card-title grow" }, "視覺聖經"), h("a", { class: "btn btn-sm", href: "#/bible" }, "開啟")),
         h("p", {}, `角色 ${b.characters.length}：${b.characters.map((c) => c.name).join("、") || "無"}`),
         h("p", {}, `地點 ${b.locations.length}：${b.locations.map((c) => c.name).join("、") || "無"}`),
         drafts ? h("div", { class: "alert alert-warn" }, `有 ${drafts} 張草稿還沒確認入庫（分鏡只會用確認過的卡片）。`) : null));
+
+    const paneStyle = h("div", { class: "stack" },
+      styleCard(ctx, data),
+      finishCard(ctx, data),
+      lorasCard(ctx, data));
+
+    const paneLettering = h("div", { class: "stack" }, letteringCard(ctx, data));
+
+    const panes = { overview: paneOverview, style: paneStyle, lettering: paneLettering };
+    const tabBtns = {};
+    const selectSub = (key) => {
+      activeTab = key;
+      FE.store.set(TAB_KEY, key);
+      for (const [k] of SUBTABS) {
+        panes[k].hidden = k !== key;
+        panes[k].style.display = k === key ? "" : "none";
+        tabBtns[k].className = "t2c-tab" + (k === key ? " is-active" : "");
+        tabBtns[k].setAttribute("aria-selected", k === key ? "true" : "false");
+      }
+    };
+    const tabBar = h("div", { class: "t2c-tabs", role: "tablist" }, SUBTABS.map(([k, label]) => {
+      const btn = h("button", { class: "t2c-tab", type: "button", role: "tab", onclick: () => selectSub(k) }, label);
+      tabBtns[k] = btn;
+      return btn;
+    }));
+    selectSub(activeTab);
+
+    return h("div", { class: "stack" },
+      h("div", { class: "row" },
+        h("h1", { class: "t2c-title grow" }, `《${data.title}》`),
+        h("button", { class: "btn", type: "button", onclick: () => importDialog(ctx) }, "匯入整本切章…"),
+        h("button", { class: "btn btn-primary", type: "button", onclick: () => addChapter(data.chapters) }, "新增一章")),
+      h("p", { class: "muted t2c-small" }, data.root),
+      tabBar,
+      paneOverview,
+      paneStyle,
+      paneLettering);
   }
 
   /* ──────────────── 四個路由 ──────────────── */

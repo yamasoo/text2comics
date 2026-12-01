@@ -90,6 +90,29 @@ def project_finish(body: dict = Body(...)):
         return {"path": result["path"], "finish": result["finish"], "overview": workspace.overview(proj)}
 
 
+@router.post("/api/project/loras")
+def project_loras(body: dict = Body(...)):
+    """設定這部作品的專屬 LoRA 與套用模式（append／replace），寫入 project.yaml。"""
+    proj = body_project(body)
+    with guard("loras_failed"):
+        result = workspace.set_project_loras(proj, body.get("loras"), body.get("lora_mode", "append"))
+    proj = _open(str(proj.root))
+    with guard():
+        return {"path": result["path"], "loras": result["loras"], "lora_mode": result["lora_mode"],
+                "overview": workspace.overview(proj)}
+
+
+@router.post("/api/project/lettering")
+def project_lettering(body: dict = Body(...)):
+    """設定這部作品的嵌字與字型預設，寫入 project.yaml。"""
+    proj = body_project(body)
+    with guard("lettering_failed"):
+        result = workspace.set_lettering(proj, body.get("lettering"))
+    proj = _open(str(proj.root))
+    with guard():
+        return {"path": result["path"], "lettering": result["lettering"], "overview": workspace.overview(proj)}
+
+
 # ---- 整本匯入切章（N2 的核心，介面入口在 N7） ----------------------------------------
 
 def _import_paths(body):
@@ -472,6 +495,14 @@ def pick(body: dict = Body(...)):
         entry = workspace.set_pick(proj, n, str(body.get("panel") or ""), image=body.get("image"), focus=body.get("focus"),
                                    zoom=body.get("zoom"), clear=bool(body.get("clear")))
     return {"pick": entry}
+
+
+@router.post("/api/chapter/renders/delete")
+def delete_renders(body: dict = Body(...)):
+    """刪除一章未選中的候選圖。"""
+    proj, n = body_project(body), chapter(body.get("chapter"))
+    with guard("delete_failed"):
+        return workspace.delete_renders(proj, n, body.get("names"))
 
 
 @router.get("/api/chapter/crop.jpg")

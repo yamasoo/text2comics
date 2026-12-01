@@ -82,11 +82,24 @@
       } catch (error) { FE.fail(error); }
     }
 
-    /* ── 篩選（docs/07_微調簡報 步驟 2）：全部／過期／探索用／已選。只換清單，不重打 API。 ── */
+    /* ── 篩選（docs/07_微調簡報 步驟 2）：全部／未選圖／缺圖／過期／探索用／已選。只換清單，不重打 API。 ── */
     const filterKey = "render.filter";
-    const FILTERS = [["", "全部"], ["stale", "只看過期"], ["explore", "只看探索用"], ["picked", "只看已選"]];
-    const counts = { "": data.panels.length, stale: data.panels.filter((p) => p.stale).length,
-      explore: data.panels.filter((p) => exploreOf(p).length).length, picked };
+    const FILTERS = [
+      ["", "全部"],
+      ["unpicked", "只看未選圖"],
+      ["empty", "只看缺圖（0 候選）"],
+      ["stale", "只看過期"],
+      ["explore", "只看探索用"],
+      ["picked", "只看已選"],
+    ];
+    const counts = {
+      "": data.panels.length,
+      unpicked: data.panels.filter((p) => !p.pick).length,
+      empty: data.panels.filter((p) => !p.candidates.length).length,
+      stale: data.panels.filter((p) => p.stale).length,
+      explore: data.panels.filter((p) => exploreOf(p).length).length,
+      picked,
+    };
     const stored = FE.store.get(filterKey, "");
     let filter = FILTERS.some(([value]) => value === stored) ? stored : "";
     const filterSelect = h("select", { "aria-label": "篩選格子",
@@ -97,7 +110,14 @@
     const pageBar = h("div", { class: "row" });
     const pageKey = `render.page.${n}`;
     let activePage = FE.store.get(pageKey, "all");
-    const matches = (p) => (filter === "stale" ? !!p.stale : filter === "explore" ? exploreOf(p).length > 0 : filter === "picked" ? !!p.pick : true);
+    const matches = (p) => (
+      filter === "unpicked" ? !p.pick
+        : filter === "empty" ? !p.candidates.length
+          : filter === "stale" ? !!p.stale
+            : filter === "explore" ? exploreOf(p).length > 0
+              : filter === "picked" ? !!p.pick
+                : true
+    );
     function draw() {
       const rows = data.panels.filter(matches);
       if (!rows.length) {
@@ -183,7 +203,18 @@
             c.file === chosen ? T2C.chip("已選", "ok") : null),
           h("a", { class: "btn btn-sm btn-ghost", href: T2C.img(`${data.renders}/${c.file}`), target: "_blank", rel: "noopener", title: "看原圖" }, "原圖"),
           h("button", { class: "btn btn-sm btn-ghost", type: "button", title: "用同一個 seed 重畫（覆蓋這張）",
-            onclick: async () => { if (await FE.confirm(`用 seed ${c.seed} 重畫並覆蓋 ${c.file}？`, { ok: "重畫" })) render({ panel: p.id, seed: c.seed, preset: c.preset || null, profile: c.profile || null }); } }, "重畫"))));
+            onclick: async () => { if (await FE.confirm(`用 seed ${c.seed} 重畫並覆蓋 ${c.file}？`, { ok: "重畫" })) render({ panel: p.id, seed: c.seed, preset: c.preset || null, profile: c.profile || null }); } }, "重畫"),
+          h("button", { class: "btn btn-sm btn-ghost", type: "button", disabled: c.file === chosen,
+            title: c.file === chosen ? "已選中的那張不能刪；先改選別張" : "刪掉這張候選圖",
+            onclick: async () => {
+              if (c.file === chosen) return;
+              if (!(await FE.confirm(`刪掉 ${c.file}？不能復原。`, { danger: true, ok: "刪除" }))) return;
+              try {
+                await T2C.post("/api/chapter/renders/delete", { chapter: n, names: [c.file] }, ctx);
+                FE.toast("已刪除 1 張候選圖", "ok");
+                FE.route();
+              } catch (error) { FE.fail(error); }
+            } }, "✕"))));
       return h("article", { class: ["card card-flat stack t2c-tight pn-card", !p.candidates.length && "pn-empty"] },
         h("div", { class: "row" }, h("b", {}, `第 ${p.slot} 格`), h("code", { class: "t2c-small" }, p.id),
           h("span", { class: "muted t2c-small grow" }, `${p.gen_size[0]}×${p.gen_size[1]}`),

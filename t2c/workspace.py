@@ -284,6 +284,122 @@ def set_finish(project, raw_finish):
     return {"path": str(path), "finish": spec}
 
 
+def _replace_yaml_keys(project, drop_keys, append_data=None):
+    """移除 project.yaml 指定的頂層鍵區塊並附加新的 YAML 區塊（保留其他註解與順序）。"""
+    import yaml
+
+    root = Path(getattr(project, "root", project)).resolve()
+    path = root / "project.yaml"
+    if not path.is_file():
+        raise WorkspaceError("「%s」不是漫畫專案資料夾（找不到 project.yaml）" % root)
+    key_pat = re.compile(r"^(?:%s)\s*:" % "|".join(re.escape(k) for k in drop_keys))
+    lines = path.read_text(encoding="utf-8").splitlines()
+    out, i = [], 0
+    while i < len(lines):
+        if key_pat.match(lines[i]):
+            i += 1
+            while i < len(lines) and (not lines[i].strip() or lines[i][:1] in (" ", "\t", "-")):
+                if not lines[i].strip():
+                    break
+                i += 1
+            continue
+        out.append(lines[i])
+        i += 1
+    if append_data:
+        block = yaml.safe_dump(append_data, allow_unicode=True, sort_keys=False).rstrip()
+        if out and out[-1].strip():
+            out.append("")
+        out.extend(block.splitlines())
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text("\n".join(out).rstrip() + "\n", encoding="utf-8", newline="\n")
+    tmp.replace(path)
+    return path
+
+
+def set_project_loras(project, raw_loras, lora_mode="append"):
+    """寫入或移除 project.yaml 的 loras 與 lora_mode（append／replace）。"""
+    mode = str(lora_mode or "append").strip().lower()
+    if mode not in ("append", "replace"):
+        raise WorkspaceError("lora_mode 只能是 append 或 replace：%r" % lora_mode)
+    cleaned = []
+    if raw_loras:
+        if not isinstance(raw_loras, list):
+            raise WorkspaceError("loras 要是一串物件（[{name, strength, on}]）")
+        for i, item in enumerate(raw_loras, 1):
+            if not isinstance(item, dict):
+                raise WorkspaceError("loras 第 %d 項要是物件" % i)
+            name = str(item.get("name") or "").strip()
+            if not name:
+                continue
+            try:
+                strength = float(item.get("strength", 1.0))
+            except (TypeError, ValueError):
+                raise WorkspaceError("loras 第 %d 項的 strength 要是數字" % i)
+            cleaned.append({"name": name, "strength": round(strength, 3), "on": bool(item.get("on", True))})
+    extra = {}
+    if cleaned:
+        extra["loras"] = cleaned
+    if cleaned or mode == "replace":
+        extra["lora_mode"] = mode
+    path = _replace_yaml_keys(project, ("loras", "lora_mode"), extra or None)
+    return {"path": str(path), "loras": cleaned, "lora_mode": mode}
+
+
+_LETTERING_FONT_KEYS = ("dialogue_font", "shout_font", "narration_font", "sfx_font")
+
+
+def set_lettering(project, raw_lettering):
+    """寫入或移除 project.yaml 的 lettering（直排、字級、四種字型）。"""
+    if raw_lettering is None:
+        raw_lettering = {}
+    if not isinstance(raw_lettering, dict):
+        raise WorkspaceError("lettering 要是物件")
+    out = {}
+    if "vertical" in raw_lettering:
+        out["vertical"] = bool(raw_lettering["vertical"])
+    for key in ("dialogue_pt", "narration_pt"):
+        if key in raw_lettering and raw_lettering[key] not in (None, ""):
+            try:
+                val = float(raw_lettering[key])
+            except (TypeError, ValueError):
+                raise WorkspaceError("lettering.%s 要是數字" % key)
+            if not (4.0 <= val <= 30.0):
+                raise WorkspaceError("lettering.%s 需在 4–30 之間" % key)
+            out[key] = round(val, 2)
+    for key in _LETTERING_FONT_KEYS:
+        val = str(raw_lettering.get(key) or "").strip()
+        if val:
+            out[key] = val
+    path = _replace_yaml_keys(project, ("lettering",), {"lettering": out} if out else None)
+    return {"path": str(path), "lettering": out}
+
+
+def delete_renders(project, n, names):
+    """刪除一章未選中的候選圖（拒絕刪除 picks 中選用的圖與路徑穿越檔名）。"""
+    n = _chapter(n)
+    if isinstance(names, str):
+        names = [names]
+    if not isinstance(names, list) or not names:
+        raise WorkspaceError("請指定要刪除的檔名")
+    rdir = compose.renders_dir(project, n).resolve()
+    picks = compose.load_picks(project, n)
+    picked_files = {entry.get("image") for entry in picks.values() if isinstance(entry, dict) and entry.get("image")}
+    deleted = []
+    for raw in names:
+        name = str(raw or "").strip()
+        if not name or "/" in name or "\\" in name or name in (".", ".."):
+            raise WorkspaceError("不合法的候選圖檔名：%r" % raw)
+        if name in picked_files:
+            raise WorkspaceError("「%s」是目前已選用的圖，不能刪除；請先改選別張" % name)
+        target = (rdir / name).resolve()
+        if target.parent != rdir:
+            raise WorkspaceError("不合法的候選圖路徑：%r" % raw)
+        if target.is_file():
+            target.unlink()
+            deleted.append(name)
+    return {"chapter": n, "deleted": deleted}
+
+
 def overview(project):
     from . import finish as finish_mod
     cfg = project.config
@@ -292,8 +408,11 @@ def overview(project):
         fin = finish_mod.normalize_finish(cfg.get("finish"))
     except ValueError:
         fin = finish_mod.default_finish()
-    config_out = {k: cfg.get(k) for k in ("title", "style", "style_preset", "candidates", "megapixels", "sfx_mode", "reading")}
+    config_out = {k: cfg.get(k) for k in ("title", "style", "style_preset", "candidates", "megapixels", "sfx_mode", "reading", "comfy_profile")}
     config_out["finish"] = fin
+    config_out["loras"] = list(cfg.get("loras") or []) if isinstance(cfg.get("loras"), list) else []
+    config_out["lora_mode"] = str(cfg.get("lora_mode") or "append").strip().lower()
+    config_out["lettering"] = dict(cfg.get("lettering") or {}) if isinstance(cfg.get("lettering"), dict) else {}
     return {
         "root": str(project.root),
         "title": str(cfg.get("title") or project.root.name),

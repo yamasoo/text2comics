@@ -431,3 +431,63 @@ def test_template_turn_validation_and_catalog_tags():
     }
     with pytest.raises(layout.LayoutError, match="turn"):
         layout.validate_pages(bad)
+
+
+def test_project_loras_lettering_and_delete_renders(tmp_path):
+    from t2c import comfy
+
+    proj = workspace.create_project(tmp_path / "lora_demo", title="測試")
+
+    # 1) 專案專屬 LoRA（append / replace）與 comfy.resolve_profile 合併
+    res = workspace.set_project_loras(
+        proj,
+        [{"name": "proj_ink.safetensors", "strength": 0.75, "on": True}, {"name": "", "strength": 1.0, "on": True}],
+        lora_mode="append",
+    )
+    assert res["loras"] == [{"name": "proj_ink.safetensors", "strength": 0.75, "on": True}]
+    proj = workspace.open_project(proj.root)
+    ov = workspace.overview(proj)
+    assert ov["config"]["lora_mode"] == "append"
+    assert len(ov["config"]["loras"]) == 1
+
+    cfg = {
+        "comfy": {
+            "default_profile": "anima",
+            "profiles": {
+                "anima": {
+                    "kind": "anima",
+                    "loras": [{"name": "global.safetensors", "strength": 0.5, "on": True}],
+                }
+            },
+        }
+    }
+    prof_append = comfy.resolve_profile(cfg, project_config=proj.config)
+    assert [x["name"] for x in prof_append["loras"]] == ["global.safetensors", "proj_ink.safetensors"]
+
+    workspace.set_project_loras(proj, [{"name": "only_proj.safetensors", "strength": 0.9, "on": True}], lora_mode="replace")
+    proj = workspace.open_project(proj.root)
+    prof_replace = comfy.resolve_profile(cfg, project_config=proj.config)
+    assert [x["name"] for x in prof_replace["loras"]] == ["only_proj.safetensors"]
+
+    # 2) 專案嵌字與字型設定
+    let_res = workspace.set_lettering(proj, {"vertical": False, "dialogue_pt": 11.5, "dialogue_font": "NotoSansTC-Regular.otf"})
+    assert let_res["lettering"] == {"vertical": False, "dialogue_pt": 11.5, "dialogue_font": "NotoSansTC-Regular.otf"}
+    proj = workspace.open_project(proj.root)
+    assert workspace.overview(proj)["config"]["lettering"]["dialogue_pt"] == 11.5
+
+    # 3) 刪除未選中候選圖（已選中與路徑穿越會被拒絕）
+    rdir = compose.renders_dir(proj, 1)
+    rdir.mkdir(parents=True, exist_ok=True)
+    (rdir / "p001_k1_s1.png").write_bytes(b"png1")
+    (rdir / "p001_k1_s2.png").write_bytes(b"png2")
+    compose.save_picks(proj, 1, {"p001_k1": {"image": "p001_k1_s1.png", "focus": [0.5, 0.5], "zoom": 1.0}})
+
+    with pytest.raises(workspace.WorkspaceError, match="已選用"):
+        workspace.delete_renders(proj, 1, ["p001_k1_s1.png"])
+    with pytest.raises(workspace.WorkspaceError, match="不合法"):
+        workspace.delete_renders(proj, 1, ["../project.yaml"])
+
+    out = workspace.delete_renders(proj, 1, ["p001_k1_s2.png"])
+    assert out["deleted"] == ["p001_k1_s2.png"]
+    assert not (rdir / "p001_k1_s2.png").exists()
+    assert (rdir / "p001_k1_s1.png").exists()

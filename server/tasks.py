@@ -409,7 +409,10 @@ def run_pages(job, proj, n, cfg, page=None):
         numbers = [int(p["page"]) for p in storyboard.get("pages") or [] if page is None or int(p["page"]) == int(page)]
         if not numbers:
             raise workspace.WorkspaceError("分鏡裡沒有第 %s 頁" % page)
-        lettering = letter.Settings.from_config(cfg.get("lettering"))
+        merged_lettering = dict(cfg.get("lettering") or {})
+        if isinstance(proj.config.get("lettering"), dict):
+            merged_lettering.update(proj.config["lettering"])
+        lettering = letter.Settings.from_config(merged_lettering)
         for note in lettering.notes:
             job.say(note, "dim")
         picks = compose.load_picks(proj, n)
