@@ -1,6 +1,17 @@
 # 更新紀錄
 
-## 1.18.0 之後（還沒升版號，2026-12-01）
+## 1.19.0 — 2026-12-01（分鏡版型庫：看現有版型的格子長相，貼上或匯入 JSON 做自訂版型）
+
+- **左欄「共用資源」多一項「分鏡版型」**（`#/layouts`，`web/static/layouts.js`）。兩個分頁：
+  - **現有版型**：內建 31 種＋這個專案自訂的，每張卡片畫出格子長相（斜格畫多邊形，格子上的數字是右翻閱讀順序），列出代號、名稱、格數、用途（mood）、翻頁位置（turn）、用在哪幾頁；可依格數、來源、用途、關鍵字篩選。「看 JSON」「複製成新版型」（帶到第二個分頁改）、專案自訂的可以刪（還有分鏡在用的不能刪）。
+  - **自訂版型（JSON）**：貼上 JSON 或「匯入 JSON 檔…」，「檢查並預覽」先畫出格子並列提醒（格子沒鋪滿、重疊、沒有 name、已經有分鏡在用、和內建同名），再「存進這個專案」。草稿隨打隨存在瀏覽器。
+- **存在哪裡**：專案資料夾的 `layouts/custom.json`（格式同 `t2c/data/pages.json`），第一次存檔時在 `project.yaml` 加 `layout: {file: layouts/custom.json, mode: merge}`——疊在內建模板上，分鏡頁的模板下拉就會出現（標「專案」）。專案原本就指定了 `layout` 檔的，寫進那個檔（要在專案資料夾裡）。和內建同名要勾「蓋掉同名的內建模板」才存；刪到一個不剩時連檔案和 `project.yaml` 的 `layout` 一起拿掉。
+- **核心**（`t2c/layout.py`）：`parse_templates_text()` 接受三種寫法（`{"templates": {...}}`、`{代號: 模板}`、單一模板加 `key`），錯誤寫出第幾行第幾欄或哪個模板第幾格；`coverage_issues()`／`template_warnings()` 用取樣檢查格子有沒有鋪滿、有沒有重疊（內建 31 種全部 0 誤報）。`t2c/workspace.py`：`layout_library()`、`check_custom_templates()`、`save_custom_templates()`、`delete_custom_templates()`、`template_usage()`。
+- **API**：`GET /api/layouts`、`POST /api/layouts/check`、`/api/layouts/save`、`/api/layouts/delete`。分鏡的 `vocab.templates` 多帶 `shapes`、`mood`，分鏡頁的模板縮圖也畫斜格。
+- **測試**：`tests/test_layouts.py`（15 項：三種 JSON 寫法、錯誤訊息、鋪滿檢查、存檔後分鏡下拉找得到、同名內建要明確蓋掉、正在用的不能刪、刪光後清乾淨、介面接線）。`python -m pytest tests` → **627 passed、2 skipped**（雲端）；瀏覽器實際走過「填入範例 → 檢查 → 存檔 → 分鏡下拉選到自訂斜格」。
+- 一併算進來：下面「1.18.0 之後」的靜態檔 no-cache 修正。
+
+### 1.18.0 之後（併入 1.19.0）
 
 - **靜態檔補回 `Cache-Control: no-cache`**（`app.py` 的 `NoCacheStaticFiles`、`tests/test_static_cache.py`）：舊開發線在微7-7 做過，1.16 回饋時漏掉，所以 1.18.0 改了 JS 之後，瀏覽器混用新舊快取（「`T2C.comicTabs is not a function`」），要 Ctrl+F5 才正常。現在每次載入都會跟伺服器確認，檔案沒變就回 304。`pytest` → 612 passed、2 skipped（雲端）。
 

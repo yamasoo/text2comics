@@ -920,3 +920,164 @@ def next_seeds(job, count, existing, seed_base=0):
             seen.add(seed)
         index += 1
     return out
+
+
+# ---------------------------------------------------------------------------
+# 分鏡版型庫（1.19.0）：內建模板＋專案自訂模板。自訂的存在專案資料夾的版型檔，
+# 用 project.yaml 的 layout（mode: merge）疊在內建的上面——分鏡頁的模板下拉就會出現（標「專案」）。
+# ---------------------------------------------------------------------------
+CUSTOM_LAYOUT_FILE = "layouts/custom.json"
+TEMPLATE_FIELDS = ("name", "mood", "turn", "panels", "shapes")
+
+
+def _template_row(key, tpl, source, builtin_keys):
+    row = {"key": key, "source": source, "overrides_builtin": source == "project" and key in builtin_keys}
+    for field in TEMPLATE_FIELDS:
+        if field in tpl:
+            row[field] = tpl[field]
+    row.setdefault("name", key)
+    return row
+
+
+def template_usage(project, keys=None):
+    """哪幾章哪幾頁用了這些模板：{key: ["第 1 章第 3 頁", …]}。分鏡檔讀不到的章略過。"""
+    wanted = set(keys) if keys is not None else None
+    used = {}
+    for n in chapter_numbers(project):
+        board = _read_json(project.root / "storyboard" / ("ch%03d.json" % n))
+        for page in (board or {}).get("pages") or []:
+            key = str((page or {}).get("template") or "")
+            if key and (wanted is None or key in wanted):
+                used.setdefault(key, []).append("第 %d 章第 %s 頁" % (n, page.get("page")))
+    return used
+
+
+def layout_library(project):
+    """分鏡版型頁的資料：頁面比例、每個模板（內建／專案、有沒有蓋掉內建的）、專案版型檔的設定、各模板用在哪裡。"""
+    builtin = layout.load_pages()
+    info = {}
+    try:
+        merged = layout.load_project_pages(project, info)
+    except layout.LayoutError as error:
+        raise WorkspaceError(str(error))
+    from_project = set(info.get("templates") or [])
+    builtin_keys = set(builtin["templates"])
+    rows = [_template_row(k, t, "project" if k in from_project else "builtin", builtin_keys)
+            for k, t in merged["templates"].items()]
+    page = merged["page"]
+    return {
+        "page": {k: page[k] for k in ("width_mm", "height_mm") if k in page},
+        "templates": rows,
+        "layout": info,
+        "custom_file": CUSTOM_LAYOUT_FILE,
+        "usage": template_usage(project),
+    }
+
+
+def _custom_target(project):
+    """自訂模板要寫進哪個檔：project.yaml 已經指定 layout 就用那個檔，否則用 layouts/custom.json。
+    回傳 (路徑, 要不要在 project.yaml 加 layout)。版型檔要在專案資料夾裡面。"""
+    try:
+        path, mode, name = layout.layout_spec(project)
+    except layout.LayoutError as error:
+        raise WorkspaceError(str(error))
+    root = Path(project.root).resolve()
+    if path is None:
+        return root / CUSTOM_LAYOUT_FILE, True
+    resolved = Path(path).resolve()
+    if root not in resolved.parents:
+        raise WorkspaceError("project.yaml 的 layout.file 指到專案資料夾外面（%s）；自訂模板只寫進專案資料夾裡的版型檔" % path)
+    return resolved, False
+
+
+def _write_layout_file(path, doc):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    tmp.replace(path)
+
+
+def check_custom_templates(project, text):
+    """只檢查不存檔：回傳 {templates: [列], notes: [提醒], conflicts: {builtin: [...], project: [...]}}。"""
+    try:
+        templates, notes = layout.parse_templates_text(text)
+        builtin = layout.load_pages()
+        info = {}
+        layout.load_project_pages(project, info)
+    except layout.LayoutError as error:
+        raise WorkspaceError(str(error))
+    builtin_keys = set(builtin["templates"])
+    project_keys = set(info.get("templates") or [])
+    for key, tpl in templates.items():
+        notes += layout.template_warnings(key, tpl)
+    used = template_usage(project, templates.keys())
+    for key in sorted(used):
+        if key in project_keys or key in builtin_keys:
+            notes.append("模板「%s」已經用在 %s；存檔後這幾頁會改用新的格子" % (key, "、".join(used[key][:5])
+                                                                         + ("…" if len(used[key]) > 5 else "")))
+    return {
+        "templates": [_template_row(k, t, "project", builtin_keys) for k, t in templates.items()],
+        "notes": notes,
+        "conflicts": {"builtin": sorted(k for k in templates if k in builtin_keys),
+                      "project": sorted(k for k in templates if k in project_keys)},
+    }
+
+
+def save_custom_templates(project, text, overwrite_builtin=False):
+    """把自訂模板存進專案的版型檔（同名的專案模板直接更新）。和內建模板同名時，要 overwrite_builtin 才會蓋掉。
+    第一次存檔會建立 layouts/custom.json，並在 project.yaml 加 layout: {file, mode: merge}。"""
+    result = check_custom_templates(project, text)
+    if result["conflicts"]["builtin"] and not overwrite_builtin:
+        raise WorkspaceError("模板代號「%s」和內建模板同名；改個代號，或勾選「蓋掉同名的內建模板」再存"
+                             % "、".join(result["conflicts"]["builtin"]))
+    templates, _ = layout.parse_templates_text(text)
+    path, add_spec = _custom_target(project)
+    doc = _read_json(path) if path.is_file() else None
+    if not isinstance(doc, dict):
+        doc = {"_說明": "這個專案自訂的分鏡版型（「分鏡版型」頁存的）。格式同 t2c/data/pages.json；"
+                       "project.yaml 的 layout 用 merge 疊在內建模板上。", "templates": {}}
+    doc.setdefault("templates", {})
+    added = [k for k in templates if k not in doc["templates"]]
+    updated = [k for k in templates if k in doc["templates"]]
+    doc["templates"].update(templates)
+    try:
+        layout.merge_pages(layout.load_pages(), layout.validate_pages(doc, str(path)), str(path))   # 合併後還要是合法版型
+    except layout.LayoutError as error:
+        raise WorkspaceError(str(error))
+    _write_layout_file(path, doc)
+    if add_spec:
+        rel = path.relative_to(Path(project.root).resolve()).as_posix()
+        _replace_yaml_keys(project, ("layout",), {"layout": {"file": rel, "mode": "merge"}})
+    return {"file": str(path), "added": added, "updated": updated, "notes": result["notes"]}
+
+
+def delete_custom_templates(project, keys):
+    """從專案版型檔刪掉自訂模板。還有分鏡在用的不刪（列出哪一章哪一頁）。
+    刪到一個都不剩、而且是 layouts/custom.json 時，連同檔案與 project.yaml 的 layout 一起拿掉。"""
+    keys = [str(k) for k in (keys or []) if str(k).strip()]
+    if not keys:
+        raise WorkspaceError("要給 keys（要刪的模板代號）")
+    path, add_spec = _custom_target(project)
+    doc = _read_json(path) if path.is_file() else None
+    have = (doc or {}).get("templates") or {}
+    missing = [k for k in keys if k not in have]
+    if add_spec or missing:
+        raise WorkspaceError("這些不是這個專案的自訂模板，不能刪：%s" % "、".join(missing or keys))
+    used = template_usage(project, keys)
+    if used:
+        raise WorkspaceError("還有分鏡在用，先到分鏡頁換掉再刪：%s" % "；".join(
+            "%s（%s）" % (k, "、".join(v[:5]) + ("…" if len(v) > 5 else "")) for k, v in sorted(used.items())))
+    for key in keys:
+        del have[key]
+    removed_file = False
+    if not have:
+        root = Path(project.root).resolve()
+        if path == (root / CUSTOM_LAYOUT_FILE).resolve():
+            path.unlink()
+            _replace_yaml_keys(project, ("layout",), None)
+            removed_file = True
+        else:
+            raise WorkspaceError("版型檔 %s 至少要留一個模板（這個檔是 project.yaml 自己指定的，不會自動拿掉）" % path)
+    else:
+        _write_layout_file(path, doc)
+    return {"file": str(path), "deleted": keys, "removed_file": removed_file}

@@ -384,3 +384,85 @@ def from_moss_bbox(bbox, width, height):
     y0, x0, y1, x1 = bbox
     return [(x0 + width / 2.0) / width, (y0 + height / 2.0) / height,
             (x1 + width / 2.0) / width, (y1 + height / 2.0) / height]
+
+
+# ---------------------------------------------------------------------------
+# 自訂版型（1.19.0）：使用者在「分鏡版型」頁貼上或匯入的 JSON → 模板。存檔在 workspace.save_custom_templates。
+# ---------------------------------------------------------------------------
+COVER_GRID = 120                  # 檢查鋪滿時的取樣格數（每邊）；取格子中心點，避開剛好落在邊界上
+COVER_TOLERANCE = 0.01            # 空白或重疊超過頁面內框的 1% 才提醒
+
+
+def parse_templates_text(text, label="貼上的 JSON"):
+    """使用者貼上或匯入的 JSON → {模板 key: 模板}。接受三種寫法：
+    ① 和 pages.json 一樣的 {"templates": {...}}（page 會被忽略，回傳的 notes 會說）；
+    ② 直接是 {key: {name, panels, …}, …}；
+    ③ 單一模板 {"key": "...", "name": "...", "panels": [...]}。
+    回傳 (templates, notes)。格式錯誤丟 LayoutError（寫出第幾行第幾欄、哪個模板第幾格）。"""
+    if isinstance(text, (dict, list)):
+        data = text
+    else:
+        source = str(text or "").strip()
+        if not source:
+            raise LayoutError("%s是空的：貼上 JSON 或匯入 .json 檔" % label)
+        try:
+            data = json.loads(source)
+        except json.JSONDecodeError as error:
+            raise LayoutError("%s不是合法的 JSON：第 %d 行第 %d 欄：%s" % (label, error.lineno, error.colno, error.msg))
+    notes = []
+    if not isinstance(data, dict):
+        raise LayoutError("%s最外層要是物件：{\"templates\": {…}}、{key: 模板, …} 或單一模板 {\"key\": …, \"panels\": […]}" % label)
+    if "templates" in data:
+        if "page" in data:
+            notes.append("page（頁面尺寸、頁邊、格間距）不會套用：自訂版型只加模板，頁面設定照內建的")
+        templates = data.get("templates")
+    elif "panels" in data:
+        key = str(data.get("key") or "").strip()
+        if not key:
+            raise LayoutError("%s是單一模板，要加一個 key（模板代號，例如 \"my4\"）" % label)
+        templates = {key: {k: v for k, v in data.items() if k != "key"}}
+    else:
+        templates = data
+    _check_templates(templates, label)
+    return {k: dict(v) for k, v in templates.items() if not str(k).startswith("_")}, notes
+
+
+def coverage_issues(tpl):
+    """格子有沒有剛好鋪滿頁面內框：回傳 (空白比例, 重疊比例)。斜格用多邊形、直角格用框。"""
+    shapes = template_shapes(tpl)
+    regions = []
+    for box, shape in zip(tpl["panels"], shapes):
+        if shape is None:
+            x0, y0, x1, y1 = (float(v) for v in box)
+            regions.append(("box", (x0, y0, x1, y1)))
+        else:
+            regions.append(("poly", shape))
+    gap = overlap = 0
+    n = COVER_GRID
+    for iy in range(n):
+        y = (iy + 0.5) / n
+        for ix in range(n):
+            x = (ix + 0.5) / n
+            hits = 0
+            for kind, region in regions:
+                if kind == "box":
+                    x0, y0, x1, y1 = region
+                    hits += x0 <= x <= x1 and y0 <= y <= y1
+                else:
+                    hits += point_in_polygon(x, y, region)
+            gap += hits == 0
+            overlap += hits > 1
+    return gap / float(n * n), overlap / float(n * n)
+
+
+def template_warnings(key, tpl):
+    """存檔前的提醒（不擋存檔）：沒鋪滿、格子重疊、少了 name。"""
+    notes = []
+    gap, overlap = coverage_issues(tpl)
+    if gap > COVER_TOLERANCE:
+        notes.append("模板「%s」有 %.0f%% 的頁面沒有格子（格子要剛好鋪滿頁面內框，白邊在組版時才扣）" % (key, gap * 100))
+    if overlap > COVER_TOLERANCE:
+        notes.append("模板「%s」有 %.0f%% 的面積被兩格以上蓋到（格子彼此重疊）" % (key, overlap * 100))
+    if not str(tpl.get("name") or "").strip():
+        notes.append("模板「%s」沒有 name：下拉選單只會顯示代號" % key)
+    return notes

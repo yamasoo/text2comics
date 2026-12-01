@@ -378,6 +378,44 @@ def script_save(body: dict = Body(...)):
     return {"path": str(path), "issues": issues}
 
 
+# ---- 分鏡版型庫（1.19.0）--------------------------------------------------------
+
+@router.get("/api/layouts")
+def layouts(project: str = ""):
+    """「分鏡版型」頁：內建＋專案自訂的模板、頁面比例、各模板用在哪幾頁。"""
+    proj = _open(project)
+    with guard():
+        return workspace.layout_library(proj)
+
+
+@router.post("/api/layouts/check")
+def layouts_check(body: dict = Body(...)):
+    """只檢查不存檔：貼上或匯入的 JSON → 模板列（給預覽）、提醒、和誰同名。"""
+    proj = body_project(body)
+    with guard("bad_layout"):
+        return workspace.check_custom_templates(proj, body.get("text"))
+
+
+@router.post("/api/layouts/save")
+def layouts_save(body: dict = Body(...)):
+    """存進專案的版型檔（第一次會建立 layouts/custom.json 並在 project.yaml 加 layout）。"""
+    proj = body_project(body)
+    with guard("save_failed"):
+        out = workspace.save_custom_templates(proj, body.get("text"), overwrite_builtin=bool(body.get("overwrite_builtin")))
+        out["library"] = workspace.layout_library(workspace.open_project(proj.root))
+        return out
+
+
+@router.post("/api/layouts/delete")
+def layouts_delete(body: dict = Body(...)):
+    """刪掉專案自訂模板（還有分鏡在用的不刪）。"""
+    proj = body_project(body)
+    with guard("delete_failed"):
+        out = workspace.delete_custom_templates(proj, body.get("keys"))
+        out["library"] = workspace.layout_library(workspace.open_project(proj.root))
+        return out
+
+
 # ---- 分鏡 ------------------------------------------------------------------------
 
 def _vocab(proj):
@@ -390,7 +428,8 @@ def _vocab(proj):
         "characters": [{"id": cid, "name": c.get("name", cid), "outfits": list((c.get("outfits") or {"default": ""}).keys())}
                        for cid, c in proj.characters.items()],
         "locations": [{"id": lid, "name": c.get("name", lid)} for lid, c in proj.locations.items()],
-        "templates": {k: {"name": t.get("name", k), "panels": t["panels"], "source": "project" if k in from_project else "builtin"}
+        "templates": {k: dict({"name": t.get("name", k), "panels": t["panels"], "source": "project" if k in from_project else "builtin"},
+                              **{f: t[f] for f in ("shapes", "mood") if t.get(f)})
                       for k, t in pages_data["templates"].items()},
         "layout": info,
         "page": {k: pages_data["page"][k] for k in ("width_mm", "height_mm")},

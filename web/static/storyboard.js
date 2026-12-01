@@ -194,8 +194,10 @@
         tpl.panels.map((b, i) => {
           const ki = page.panels.findIndex((p) => p.slot === i + 1);
           const sel = st.sel && st.sel.pi === pi && st.sel.ki === ki;
+          const shape = tpl.shapes && tpl.shapes[i];          // 斜格：畫多邊形（自訂版型也一樣）
           return svg("g", { class: ["sb-mini-cell", sel && "sb-sel"], onclick: () => ki >= 0 && select(pi, ki) },
-            svg("rect", { x: b[0] * W + 1, y: b[1] * H + 1, width: (b[2] - b[0]) * W - 2, height: (b[3] - b[1]) * H - 2 }),
+            shape ? svg("polygon", { points: shape.map(([x, y]) => `${x * W},${y * H}`).join(" ") })
+              : svg("rect", { x: b[0] * W + 1, y: b[1] * H + 1, width: (b[2] - b[0]) * W - 2, height: (b[3] - b[1]) * H - 2 }),
             svg("text", { x: (b[0] + b[2]) / 2 * W, y: (b[1] + b[3]) / 2 * H + 3 }, String(i + 1)));
         }));
     }

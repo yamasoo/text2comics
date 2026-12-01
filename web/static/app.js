@@ -26,6 +26,7 @@
     if (has) {
       items.push({ group: `${folderName(T2C.project())} · 共用資源` },
         { label: "視覺聖經", href: "#/bible", page: "bible" },
+        { label: "分鏡版型", href: "#/layouts", page: "layouts" },
         { group: "漫畫（Comic）" },
         ...T2C.COMIC_TABS.map((t) => ({
           label: t.nav,
