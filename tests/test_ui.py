@@ -288,6 +288,22 @@ def test_render_pick_crop_and_pages(tmp_path, cfg, fake_comfy):
     assert pages["pages"][0]["png"] == "pages/ch001/p001.png" and (Path(root) / "pages" / "ch001" / "p001.png").is_file()
 
 
+def test_render_candidates_override(tmp_path, cfg, fake_comfy):
+    """出圖頁的「候選張數」：出圖與補圖（整章／一頁／一格）都可以蓋過 project.yaml 的 candidates；加畫不受影響。"""
+    root = str(workspace.create_project(str(tmp_path / "c"), "", sample=SAMPLE).root)
+    one = wait(post("/api/task/render", {"project": root, "chapter": 1, "page": 1, "candidates": 1}).json()["id"])
+    assert one["status"] == "done", one
+    assert len(fake_comfy) == 5 and "每格 1 張" in one["title"]          # 第 1 頁 5 格 × 1 張（專案設定是 3）
+    two = wait(post("/api/task/render", {"project": root, "chapter": 1, "panel": "p001_k1", "candidates": 2}).json()["id"])
+    assert two["status"] == "done" and len(fake_comfy) == 6               # 補到 2 張：第 1 張已經有了，只畫 1 張
+    more = wait(post("/api/task/render", {"project": root, "chapter": 1, "panel": "p001_k1", "more": 1, "candidates": 9}).json()["id"])
+    assert more["status"] == "done" and len(fake_comfy) == 7              # 加畫照 more，不看 candidates
+    for bad in (0, 13, "x", 1.5):
+        assert post("/api/task/render", {"project": root, "chapter": 1, "candidates": bad}).status_code == 400, bad
+    blank = post("/api/task/render", {"project": root, "chapter": 1, "page": 1, "candidates": ""})
+    assert blank.status_code == 200 and wait(blank.json()["id"])["status"] == "done"   # 空白＝照專案設定
+
+
 def test_export_status_and_download(tmp_path, cfg):
     """S8：頁面 PNG 還沒輸出時不能下載；輸出後 PDF／CBZ（整章與單頁）下載得到，且右翻。"""
     root = str(workspace.create_project(str(tmp_path / "c"), "", sample=SAMPLE).root)
@@ -655,10 +671,14 @@ def between(text, start, end):
 def test_static_nav_has_seven_routes():
     """1.8.0 步驟 1：七個路由一個入口一件事；舊的 #/ 只轉址到 #/project 或 #/projects。"""
     app = static_text("app.js")
-    for href in ('"#/new"', '"#/projects"', '"#/project"', '"#/bible"', '"#/letter"', '"#/settings"'):
+    for href in ('"#/new"', '"#/projects"', '"#/bible"', '"#/settings"'):
         assert href in app, href
     assert 'page: "new"' in app and 'page: "projects"' in app and 'page: "settings"' in app
-    assert 'page: "chapter/:n"' in app and 'FE.hash("chapter", n)' in app      # 第 N 章＝#/chapter/<n>
+    assert "T2C.COMIC_TABS.map" in app and "T2C.comicHref(t.key, n)" in app   # 漫畫六項由共用定義產生
+    common = static_text("common.js")
+    assert 'if (key === "project") return "#/project";' in common             # 專案與設定＝#/project
+    assert 'FE.hash("chapter", chapter, { tab: key })' in common              # 其他五項＝#/chapter/<n>?tab=…
+    assert 'PAGES.letter = async (ctx) => {' in static_text("letter.js")      # 舊的 #/letter 還能開
 
     project = static_text("project.js")
     assert "PAGES.home = () => {" in project                       # #/ 只轉址，不畫頁面
@@ -681,19 +701,59 @@ def test_static_nav_hides_work_entries_without_project():
 
     always = between(app, "const items = [", "if (has) {")
     assert '"#/new"' in always and '"#/projects"' in always        # 這兩項永遠都在
-    for href in ('"#/project"', '"#/bible"', '"#/letter"'):
-        assert href not in always, href                            # 不能留在無條件的那一段
+    for literal in ('"#/bible"', "COMIC_TABS"):
+        assert literal not in always, literal                      # 不能留在無條件的那一段
 
     opened = between(app, "if (has) {", "} else {")
-    for href in ('"#/project"', '"#/bible"', '"#/letter"'):
-        assert href in opened, href
-    assert 'FE.hash("chapter", n)' in opened and "目前的專案：" in opened
+    assert '"#/bible"' in opened and "T2C.COMIC_TABS.map" in opened
+    assert "· 共用資源" in opened and "漫畫（Comic）" in opened   # 分組名稱照 t2vn
 
     bare = between(app, "} else {", 'items.push({ group: "系統" }')
     assert "（尚未開啟專案）" in bare
-    for href in ('"#/project"', '"#/bible"', '"#/letter"'):
-        assert href not in bare, href                              # 沒有專案時工作入口不出現
+    for literal in ('"#/bible"', "COMIC_TABS"):
+        assert literal not in bare, literal                        # 沒有專案時工作入口不出現
     assert 'group: "系統"' in app and '"#/settings"' in between(app, 'group: "系統"', "return items")
+
+
+def test_static_comic_tabs_follow_t2vn():
+    """左欄與頁內分頁照 t2vn 的漫畫頁：名稱與順序一致；嵌字是章節頁的分頁；章節底下才分原著／切對話／規劃／劇本。"""
+    common = static_text("common.js")
+    keys = re.findall(r'\{ key: "(\w+)", label: "([^"]+)", nav: "([^"]+)"', common)
+    assert [k for k, _, _ in keys] == ["project", "chapter", "storyboard", "panels", "letter", "pages"]
+    assert [lab for _, lab, _ in keys] == ["專案", "章節", "分鏡", "出圖", "嵌字", "頁面與輸出"]
+    assert [nav for _, _, nav in keys] == ["專案與設定", "章節與劇本", "分鏡", "出圖", "嵌字", "頁面與輸出"]
+    chapter = static_text("chapter.js")
+    assert '["panels", "出圖"], ["letter", "嵌字"], ["pages", "頁面與輸出"]' in chapter
+    assert "T2C.comicTabs(T2C.comicOf(tab), n)" in chapter and "T2C.TEXT_TABS.includes(tab)" in chapter
+    assert 'T2C.comicTabs("project")' in static_text("project.js")
+    letter = static_text("letter.js")
+    assert "T2C.tabs.letter = async (ctx, body, { n }) => {" in letter
+    assert 'FE.hash("chapter", next.chapter, { tab: "letter", page: next.page })' in letter
+    assert 'tab: "letter", page: p.page' in static_text("pages.js")            # 頁面分頁的「嵌字微調」留在章節頁
+    for name in ("common.js", "chapter.js", "letter.js", "app.js"):
+        assert "innerHTML" not in static_text(name), name
+
+
+def test_static_storyboard_page_nav_prev_next_then_select():
+    """分鏡換頁：「← 上一頁」「下一頁 →」同一列，頁碼選單在下一行。"""
+    sb = static_text("storyboard.js")
+    nav = between(sb, 'const nav = total > 1 ? h("div", { class: "stack t2c-tight sb-pagenav" },', ") : null;")
+    row = between(nav, 'h("div", { class: "row" },', 'h("select", { "aria-label": "分鏡頁碼"')
+    assert "← 上一頁" in row and "下一頁 →" in row
+    assert nav.index("下一頁 →") < nav.index('"aria-label": "分鏡頁碼"')
+
+
+def test_static_render_tab_follows_t2vn_layout():
+    """出圖分頁照 t2vn：頁碼按鈕、篩選按鈕、補這一格／加畫一張／補這一頁；profile、預設、候選張數出圖與補圖共用。"""
+    panels = static_text("panels.js")
+    for literal in ("出圖（ComfyUI）", "未選圖先選第 1 張", "補這一格", "加畫一張", "補這一頁", "全頁多出",
+                    "各加畫", "候選張數（留空＝專案設定）", "出圖設定（整章出圖、補這一頁、補這一格都用這一組）",
+                    "只看未選圖", "只看缺圖（0 候選）", "下一步：嵌字 →", "頁面與輸出"):
+        assert literal in panels, literal
+    render = between(panels, "const render = (body2) => {", "};")
+    assert "preset: preset.value" in render and "profile: profile.value" in render
+    assert "payload.candidates = candValue()" in render and "!payload.more" in render
+    assert "innerHTML" not in panels
 
 
 def test_static_settings_page_has_env_card():

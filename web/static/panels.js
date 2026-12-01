@@ -1,5 +1,7 @@
 // 章節頁的「出圖」分頁：一格一張卡片，列出候選縮圖。點縮圖＝選圖（立刻寫 picks/）；裁切（焦點、放大）；
 // 出圖任務：整章／整頁／一格、加畫 N 張（新 seed，見 docs/05_介面設計.md 第 3 節）、同 seed 重畫。
+// 版面照 t2vn 的出圖分頁：上面一張卡放出圖設定（profile、預設、候選張數，出圖與補圖共用）與整章動作，
+// 下面一張卡是頁碼按鈕、篩選按鈕、這一頁的補圖與加畫，以及每一格。
 (function () {
   "use strict";
   const { h, svg } = FE;
@@ -69,8 +71,23 @@
         FE.route();
       } },
       profiles.map((p) => h("option", { value: p, selected: p === data.profile }, profileText(p))));
+    // 候選張數（每格補到幾張）：留空＝project.yaml 的 candidates。和 profile／預設一樣，出圖、補頁、補格都套用；
+    // 加畫（more）與同 seed 重畫不看它。值記在瀏覽器，換頁、重新整理都還在。
+    const candKey = "render.candidates";
+    const candidates = h("input", { type: "number", min: 1, max: 12, step: 1, class: "t2c-num", value: FE.store.get(candKey, ""),
+      placeholder: "專案設定", "aria-label": "候選張數",
+      title: "每格要有幾張候選；留空＝專案設定（project.yaml 的 candidates）。出圖、補這一頁、補這一格都用這個值；加畫不受影響。",
+      oninput: () => FE.store.set(candKey, candidates.value) });
+    const candValue = () => {
+      const v = Number(candidates.value);
+      return Number.isInteger(v) && v >= 1 && v <= 12 ? v : null;
+    };
     // body2 的 profile 會蓋掉下拉的（候選圖的「重畫」要用那一張自己的 profile）。
-    const render = (body2, label) => T2C.run("/api/task/render", Object.assign({ chapter: n, preset: preset.value || null, profile: profile.value || null }, body2));
+    const render = (body2) => {
+      const payload = Object.assign({ chapter: n, preset: preset.value || null, profile: profile.value || null }, body2);
+      if (!payload.more && payload.seed === undefined && candValue()) payload.candidates = candValue();
+      return T2C.run("/api/task/render", payload);
+    };
     const rendered = data.panels.filter((p) => p.candidates.length).length;
     const picked = data.panels.filter((p) => p.pick).length;
     const unpicked = data.panels.filter((p) => p.candidates.length && !p.pick && !exploreOf(p).length);
@@ -78,11 +95,12 @@
     async function pickAll() {
       try {
         for (const p of unpicked) await T2C.post("/api/chapter/pick", { chapter: n, panel: p.id, image: p.candidates[0].file }, ctx);
+        FE.toast(`已替 ${unpicked.length} 格先選第 1 張`, "ok");
         FE.route();
       } catch (error) { FE.fail(error); }
     }
 
-    /* ── 篩選（docs/07_微調簡報 步驟 2）：全部／未選圖／缺圖／過期／探索用／已選。只換清單，不重打 API。 ── */
+    /* ── 頁碼按鈕（第 N 頁 已選／格數）＋篩選按鈕＋這一頁的補圖、加畫：版面照 t2vn 的出圖分頁 ── */
     const filterKey = "render.filter";
     const FILTERS = [
       ["", "全部"],
@@ -102,14 +120,6 @@
     };
     const stored = FE.store.get(filterKey, "");
     let filter = FILTERS.some(([value]) => value === stored) ? stored : "";
-    const filterSelect = h("select", { "aria-label": "篩選格子",
-      title: "過期＝卡片的外觀改了、這一格要重畫；探索用＝有角色還沒有卡片，不進 picks。",
-      onchange: () => { filter = filterSelect.value; FE.store.set(filterKey, filter); draw(); } },
-      FILTERS.map(([value, label]) => h("option", { value, selected: value === filter }, `${label}（${counts[value]}）`)));
-    const listHost = h("div", { class: "stack" });
-    const pageBar = h("div", { class: "row" });
-    const pageKey = `render.page.${n}`;
-    let activePage = FE.store.get(pageKey, "all");
     const matches = (p) => (
       filter === "unpicked" ? !p.pick
         : filter === "empty" ? !p.candidates.length
@@ -118,76 +128,97 @@
               : filter === "picked" ? !!p.pick
                 : true
     );
+    const pages = data.pages.slice();
+    const pageKey = `render.page.${n}`;
+    let activePage = FE.store.get(pageKey, null);
+    if (activePage !== "all" && !pages.includes(Number(activePage))) {
+      const firstOpen = pages.find((pg) => data.panels.some((p) => p.page === pg && !p.pick));
+      activePage = pages.length > 1 ? (firstOpen !== undefined ? firstOpen : pages[0]) : "all";
+    } else if (activePage !== "all") {
+      activePage = Number(activePage);
+    }
+    const morePerPageKey = "render.pagemore";
+    let pageMore = Math.min(8, Math.max(1, Number(FE.store.get(morePerPageKey, 1)) || 1));
+    const pageBar = h("div", { class: "row pn-pagebar" });
+    const filterBar = h("div", { class: "row pn-filterbar" });
+    const listHost = h("div", { class: "stack" });
+
+    function setPage(pg) { activePage = pg; FE.store.set(pageKey, pg); draw(); }
+
     function draw() {
-      const rows = data.panels.filter(matches);
-      if (!rows.length) {
-        pageBar.replaceChildren();
-        listHost.replaceChildren(h("div", { class: "empty" }, filter ? "這個篩選沒有符合的格。" : "這一章還沒有格子。"));
-        return;
-      }
-      const pages = filter ? [...new Set(rows.map((p) => p.page))].sort((a, b) => a - b) : data.pages;
-      if (activePage !== "all" && !pages.includes(Number(activePage))) {
-        activePage = pages.length > 1 ? pages[0] : "all";
-      }
-      const showAll = activePage === "all" || pages.length <= 1;
-      const shownPages = showAll ? pages : [Number(activePage)];
-      if (pages.length > 1) {
-        const idx = showAll ? -1 : pages.indexOf(Number(activePage));
-        const pageSel = h("select", { "aria-label": "檢視頁碼", onchange: () => {
-          activePage = pageSel.value === "all" ? "all" : Number(pageSel.value);
-          FE.store.set(pageKey, activePage);
-          draw();
-        } },
-          h("option", { value: "all", selected: showAll }, `全部頁（共 ${pages.length} 頁）`),
-          ...pages.map((pg) => {
-            const pgRows = rows.filter((p) => p.page === pg);
-            const pgPicked = pgRows.filter((p) => p.pick).length;
-            return h("option", { value: String(pg), selected: !showAll && Number(activePage) === pg },
-              `第 ${pg} 頁（已選 ${pgPicked}／${pgRows.length} 格）`);
-          }));
-        pageBar.replaceChildren(
-          h("button", { class: "btn btn-sm", type: "button", disabled: showAll || idx <= 0, onclick: () => {
-            activePage = pages[idx - 1]; FE.store.set(pageKey, activePage); draw();
-          } }, "← 上一頁"),
-          pageSel,
-          h("button", { class: "btn btn-sm", type: "button", disabled: showAll || idx >= pages.length - 1, onclick: () => {
-            activePage = pages[idx + 1]; FE.store.set(pageKey, activePage); draw();
-          } }, "下一頁 →"));
-      } else {
-        pageBar.replaceChildren();
-      }
-      listHost.replaceChildren(...shownPages.map((page) => {
-        const pageMore = h("select", { "aria-label": `第 ${page} 頁全頁加畫張數` },
-          [1, 2, 3, 4].map((k) => h("option", { value: k }, `全頁各加畫 ${k} 張`)));
-        return h("section", { class: "stack" },
-          h("div", { class: "row" }, h("h2", { class: "t2c-h2 grow" }, `第 ${page} 頁`),
-            h("button", { class: "btn btn-sm", type: "button", onclick: () => render({ page }) }, "出這一頁（補沒畫的）"),
-            pageMore,
-            h("button", { class: "btn btn-sm", type: "button", onclick: () => render({ page, more: Number(pageMore.value) }) }, "全頁加畫")),
-          h("div", { class: "pn-grid" }, rows.filter((p) => p.page === page).map((p) => panelCard(p))));
-      }));
+      pageBar.replaceChildren(...(pages.length > 1 ? [
+        ...pages.map((pg) => {
+          const rows = data.panels.filter((p) => p.page === pg);
+          const done = rows.filter((p) => p.pick).length;
+          const full = rows.length > 0 && done === rows.length;
+          return h("button", { class: ["btn btn-sm", activePage === pg && "btn-primary", activePage !== pg && full && "pn-page-done"],
+            type: "button", "aria-pressed": activePage === pg ? "true" : "false",
+            title: `第 ${pg} 頁：已選 ${done}／${rows.length} 格`, onclick: () => setPage(pg) },
+          `第 ${pg} 頁 ${done}/${rows.length}${full ? " ✓" : ""}`);
+        }),
+        h("button", { class: ["btn btn-sm", activePage === "all" ? "btn-primary" : "btn-ghost"], type: "button",
+          onclick: () => setPage("all") }, `全部（${data.panels.length} 格）`),
+      ] : []));
+
+      const single = activePage !== "all" && pages.length > 1;
+      const moreInput = h("input", { type: "number", min: 1, max: 8, step: 1, class: "t2c-num", value: pageMore, "aria-label": "全頁多出幾張",
+        oninput: () => {
+          const v = Number(moreInput.value);
+          if (Number.isInteger(v) && v >= 1 && v <= 8) { pageMore = v; FE.store.set(morePerPageKey, v); moreBtn.textContent = `第 ${activePage} 頁各加畫 ${v} 張`; }
+        } });
+      const moreBtn = h("button", { class: "btn btn-sm btn-primary", type: "button", title: "這一頁每一格再多畫幾張（新 seed，舊的候選留著）",
+        onclick: () => render({ page: activePage, more: pageMore }) }, `第 ${activePage} 頁各加畫 ${pageMore} 張`);
+      filterBar.replaceChildren(
+        ...FILTERS.filter(([value]) => !value || counts[value]).map(([value, label]) => h("button", {
+          class: ["btn btn-sm", filter === value ? "btn-primary" : "btn-ghost"], type: "button",
+          title: value === "stale" ? "過期＝卡片的外觀改了、這一格要重畫" : value === "explore" ? "探索用＝有角色還沒有卡片，不進 picks" : "",
+          onclick: () => { filter = value; FE.store.set(filterKey, filter); draw(); },
+        }, value ? `${label}（${counts[value]}）` : label)),
+        ...(single ? [
+          h("span", { class: "grow" }),
+          h("button", { class: "btn btn-sm", type: "button", title: "這一頁還沒畫到候選張數的格補齊", onclick: () => render({ page: activePage }) }, `補第 ${activePage} 頁`),
+          h("label", { class: "row t2c-inline" }, "全頁多出", moreInput, "張"),
+          moreBtn,
+        ] : []));
+
+      const shownPages = single ? [activePage] : pages;
+      const sections = shownPages.map((pg) => {
+        const rows = data.panels.filter((p) => p.page === pg && matches(p));
+        if (!rows.length) return null;
+        return h("section", { class: "stack t2c-tight" },
+          single ? null : h("div", { class: "row" }, h("h2", { class: "t2c-h2 grow" }, `第 ${pg} 頁`),
+            h("button", { class: "btn btn-sm", type: "button", onclick: () => render({ page: pg }) }, `補第 ${pg} 頁`)),
+          h("div", { class: "pn-grid" }, rows.map((p) => panelCard(p))));
+      }).filter(Boolean);
+      listHost.replaceChildren(...(sections.length ? sections
+        : [h("div", { class: "empty" }, filter ? "這一頁沒有符合篩選條件的格子。" : "這一章還沒有格子。")]));
     }
 
-    // 順序：先選出圖 profile（哪一組模型），再選出圖預設（步數／cfg）——預設清單是那一組 profile 自己的。
-    // 兩者各自一行，不跟狀態文字與按鈕擠在同一列。
+    // 上面一張卡：這一章的狀態、出圖設定（profile → 預設 → 候選張數，出圖與補圖共用）、整章的動作。
+    // 下面一張卡：頁碼、篩選、這一頁的補圖與加畫、每一格。
     body.replaceChildren(h("div", { class: "stack" },
-      h("p", { class: "pn-status" }, `已出圖 ${rendered}／${data.panels.length} 格，已選圖 ${picked}／${data.panels.length} 格。`,
-        h("span", { class: "muted" }, "　點縮圖就是選它；沒選的格組版時暫用第一張。")),
-      h("div", { class: "pn-controls stack t2c-tight" },
-        profiles.length ? h("label", { class: "field" }, h("span", { class: "t2c-small" }, "出圖 profile（哪一組模型）"), profile) : null,
-        profiles.length ? h("p", { class: "muted t2c-small" }, "同一臺 ComfyUI 一次只掛一組模型；換 profile 請先在 ComfyUI 換模型。") : null,
-        data.presets.length ? h("label", { class: "field" }, h("span", { class: "t2c-small" }, "出圖預設（步數／cfg，清單跟著 profile 換）"), preset) : null),
-      h("div", { class: "row" },
-        h("button", { class: "btn btn-primary", type: "button", onclick: () => render({}) }, "整章出圖（補沒畫的）"),
-        unpicked.length ? h("button", { class: "btn", type: "button", onclick: pickAll }, `沒選的 ${unpicked.length} 格先選第一張`) : null,
-        h("label", { class: "row t2c-inline" }, "篩選", filterSelect),
-        h("a", { class: "btn", href: FE.hash("chapter", n, { tab: "pages" }) }, "下一步：頁面 →")),
-      pageBar,
-      listHost));
+      h("section", { class: "card stack" },
+        h("div", { class: "row" }, h("h2", { class: "t2c-h2 grow" }, `第 ${n} 章 · 出圖`),
+          h("span", { class: "pn-status" }, `已出圖 ${rendered}／${data.panels.length} 格，已選圖 ${picked}／${data.panels.length} 格`)),
+        h("div", { class: "pn-controls stack t2c-tight" },
+          h("b", { class: "t2c-small" }, "出圖設定（整章出圖、補這一頁、補這一格都用這一組）"),
+          h("div", { class: "row pn-settings" },
+            profiles.length ? h("label", { class: "field" }, h("span", { class: "t2c-small" }, "出圖 profile（哪一組模型）"), profile) : null,
+            data.presets.length ? h("label", { class: "field" }, h("span", { class: "t2c-small" }, "出圖預設（步數／cfg）"), preset) : null,
+            h("label", { class: "field pn-cand-field" }, h("span", { class: "t2c-small" }, "候選張數（留空＝專案設定）"), candidates)),
+          profiles.length ? h("p", { class: "muted t2c-small" }, "同一臺 ComfyUI 一次只掛一組模型；換 profile 請先在 ComfyUI 換模型。") : null),
+        h("div", { class: "row" },
+          h("button", { class: "btn btn-primary", type: "button", title: "整章還沒畫到候選張數的格補齊（已有的不重畫）", onclick: () => render({}) }, "出圖（ComfyUI）"),
+          h("button", { class: "btn", type: "button", disabled: !unpicked.length, onclick: pickAll,
+            title: "把還沒選圖、但已經有候選圖的格子，全部先選第 1 張（之後隨時可換）" },
+          unpicked.length ? `未選圖先選第 1 張（${unpicked.length} 格）` : "未選圖先選第 1 張"),
+          h("span", { class: "grow" }),
+          h("a", { class: "btn", href: FE.hash("chapter", n, { tab: "letter" }) }, "下一步：嵌字 →")),
+        h("p", { class: "muted t2c-small" }, "出完在下面每格挑一張（點縮圖就是選它；沒選的格組版時暫用第一張）；組版與下載在「頁面與輸出」分頁。")),
+      h("section", { class: "card stack" }, pageBar, filterBar, listHost)));
     draw();
 
     function panelCard(p) {
-      const more = h("select", { "aria-label": "加畫張數" }, [1, 2, 3, 4].map((k) => h("option", { value: k }, `加畫 ${k} 張`)));
       const chosen = p.pick && p.pick.image;
       const explore = exploreOf(p);
       const locked = explore.length > 0;          // 探索用不進 picks：這一格的角色還沒有卡片
@@ -216,7 +247,7 @@
               } catch (error) { FE.fail(error); }
             } }, "✕"))));
       return h("article", { class: ["card card-flat stack t2c-tight pn-card", !p.candidates.length && "pn-empty"] },
-        h("div", { class: "row" }, h("b", {}, `第 ${p.slot} 格`), h("code", { class: "t2c-small" }, p.id),
+        h("div", { class: "row" }, h("b", {}, `第 ${p.page} 頁第 ${p.slot} 格`), h("code", { class: "t2c-small" }, p.id),
           h("span", { class: "muted t2c-small grow" }, `${p.gen_size[0]}×${p.gen_size[1]}`),
           p.stale ? T2C.chip("過期：要重畫", "warn") : null,
           p.pick ? h("button", { class: "btn btn-sm", type: "button", onclick: () => cropDialog(p) }, `裁切${p.pick.zoom > 1 || p.pick.focus[0] !== 0.5 || p.pick.focus[1] !== 0.5 ? "（已調）" : ""}`) : null),
@@ -230,8 +261,10 @@
         p.lines.length ? h("p", { class: "t2c-small muted" }, p.lines.map((t) => `「${t.replace(/\n/g, "")}」`).join("")) : null,
         p.candidates.length ? h("div", { class: "pn-cands" }, thumbs) : h("div", { class: "empty" }, "還沒有出圖"),
         h("div", { class: "row t2c-tight" },
-          p.candidates.length ? [more, h("button", { class: "btn btn-sm", type: "button", onclick: () => render({ panel: p.id, more: Number(more.value) }) }, "出圖")]
-            : h("button", { class: "btn btn-sm btn-primary", type: "button", onclick: () => render({ panel: p.id }) }, `出這一格（${p.seeds.length} 張）`)));
+          h("button", { class: ["btn btn-sm", !p.candidates.length && "btn-primary"], type: "button",
+            title: "這一格補到候選張數（已有的不重畫）", onclick: () => render({ panel: p.id }) }, "補這一格"),
+          h("button", { class: "btn btn-sm", type: "button", title: "這一格再多畫一張（新 seed）", onclick: () => render({ panel: p.id, more: 1 }) }, "加畫一張"),
+          h("button", { class: "btn btn-sm btn-ghost", type: "button", onclick: () => render({ page: p.page }) }, "補這一頁")));
     }
 
     async function choose(p, file) {

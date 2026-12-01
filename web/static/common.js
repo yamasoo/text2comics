@@ -99,11 +99,41 @@
       return h("input", Object.assign({ type: "number", class: "t2c-num", value: value === undefined || value === null ? "" : value }, opts));
     },
 
-    label: { annotate: "切對話", plan: "規劃", script: "劇本", storyboard: "分鏡", render: "出圖", pages: "頁面" },
+    label: { annotate: "切對話", plan: "規劃", script: "劇本", storyboard: "分鏡", render: "出圖", pages: "頁面與輸出" },
     shot: { extreme_wide: "大遠景", wide: "遠景", full: "全身", medium: "中景", close: "近景", extreme_close: "特寫" },
     angle: { eye: "平視", high: "俯視", low: "仰視", bird: "鳥瞰", dutch: "斜角", over_shoulder: "過肩" },
     kind: { speech: "對話", thought: "心聲", shout: "喊叫", whisper: "悄悄話", radio: "通訊（電子音）", narration: "旁白" },
   });
+
+  /* ── 漫畫的六個分頁（順序與名稱照 t2vn 的漫畫頁）：左欄與頁內分頁列共用這一份 ──
+     key 是頁內分頁、nav 是左欄的名稱、tabs 是這個分頁底下的章節分頁（chapter.js 的 TABS key）。 */
+  T2C.TEXT_TABS = ["source", "annotate", "plan", "script"];
+  T2C.COMIC_TABS = [
+    { key: "project", label: "專案", nav: "專案與設定" },
+    { key: "chapter", label: "章節", nav: "章節與劇本", tabs: T2C.TEXT_TABS },
+    { key: "storyboard", label: "分鏡", nav: "分鏡", tabs: ["storyboard"] },
+    { key: "panels", label: "出圖", nav: "出圖", tabs: ["panels"] },
+    { key: "letter", label: "嵌字", nav: "嵌字", tabs: ["letter"] },
+    { key: "pages", label: "頁面與輸出", nav: "頁面與輸出", tabs: ["pages"] },
+  ];
+  /** 章節分頁（chapter.js 的 tab key）屬於哪一個漫畫分頁。 */
+  T2C.comicOf = (tab) => (T2C.TEXT_TABS.includes(tab) ? "chapter" : tab);
+  /** 漫畫分頁的連結：專案→#/project；章節→上次看的文字分頁（原著／切對話／規劃／劇本）；其他→章節頁的那個分頁。 */
+  T2C.comicHref = (key, n) => {
+    const chapter = n || FE.store.get("chapter", 1) || 1;
+    if (key === "project") return "#/project";
+    if (key === "chapter") {
+      const last = FE.store.get("chapter.texttab", "");
+      return FE.hash("chapter", chapter, { tab: T2C.TEXT_TABS.includes(last) ? last : "source" });
+    }
+    return FE.hash("chapter", chapter, { tab: key });
+  };
+  /** 頁內的漫畫分頁列（專案頁與章節頁頂端都放這一條）。 */
+  T2C.comicTabs = (active, n) => h("nav", { class: "tabs t2c-comic-tabs", role: "tablist", "aria-label": "漫畫" },
+    T2C.COMIC_TABS.map((t) => h("a", {
+      class: ["tab", t.key === active && "active"], role: "tab", "aria-selected": t.key === active ? "true" : "false",
+      href: T2C.comicHref(t.key, n),
+    }, t.label)));
 
   /** 整章批次的對話框。 */
   T2C.batchDialog = function (chapter, env) {
@@ -118,7 +148,7 @@
       body: h("div", { class: "stack" },
         h("p", { class: "muted" }, "依序執行勾選的階段；已經有的檔案會跳過。用本機 LLM 時，文字端跑完會先請你關掉 llama-server 釋放 VRAM，再開始出圖。"),
         h("div", { class: "stack t2c-tight" }, stages.map((s) => h("label", { class: "check" },
-          (boxes[s] = h("input", { type: "checkbox", checked: true })), T2C.label[s] === "頁面" ? "輸出頁面（組版＋嵌字）" : T2C.label[s]))),
+          (boxes[s] = h("input", { type: "checkbox", checked: true })), s === "pages" ? "輸出頁面（組版＋嵌字）" : T2C.label[s]))),
         h("label", { class: "check" }, force, "重做已有的切對話、規劃、劇本、分鏡（會覆蓋；出圖永遠只補沒畫過的）"),
         h("div", { class: "row" }, h("label", { class: "row t2c-inline" }, "規劃頁數", pages),
           presets.length ? h("label", { class: "row t2c-inline" }, "出圖預設", preset) : null)),

@@ -1,11 +1,12 @@
-// 章節頁（#/chapter/:n?tab=…）：頂端是章名、各階段狀態與「整章批次」；分頁：原著、切對話、規劃、劇本、分鏡、出圖、頁面。
-// 分鏡、出圖、頁面三個分頁在 storyboard.js、panels.js、pages.js（T2C.tabs.<key>）。
+// 章節頁（#/chapter/:n?tab=…）：頂端是章名、各階段狀態與「整章批次」；下面是漫畫的六個分頁（順序照 t2vn）：
+// 專案、章節（原著／切對話／規劃／劇本）、分鏡、出圖、嵌字、頁面與輸出。
+// 分鏡、出圖、嵌字、頁面與輸出在 storyboard.js、panels.js、letter.js、pages.js（T2C.tabs.<key>）。
 (function () {
   "use strict";
   const { h, PAGES } = FE;
-  const TABS = [["source", "原著"], ["annotate", "切對話"], ["plan", "規劃"], ["script", "劇本"], ["storyboard", "分鏡"], ["panels", "出圖"], ["pages", "頁面"]];
+  const TABS = [["source", "原著"], ["annotate", "切對話"], ["plan", "規劃"], ["script", "劇本"], ["storyboard", "分鏡"], ["panels", "出圖"], ["letter", "嵌字"], ["pages", "頁面與輸出"]];
   // 任務結束時，哪些分頁要重新載入
-  const REFRESH = { plan: ["plan"], script: ["script", "plan"], storyboard: ["storyboard", "script"], panels: ["panels", "render", "storyboard"], pages: ["pages", "panels", "render"] };
+  const REFRESH = { plan: ["plan"], script: ["script", "plan"], storyboard: ["storyboard", "script"], panels: ["panels", "render", "storyboard"], letter: ["pages", "panels", "render"], pages: ["pages", "panels", "render"] };
   T2C.tabs = T2C.tabs || {};
 
   const stripFront = (text) => String(text || "").replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, "");
@@ -37,6 +38,8 @@
     const st = overview.chapters.find((c) => c.chapter === n) || null;
     const tab = TABS.some(([k]) => k === ctx.query.tab) ? ctx.query.tab : defaultTab(st);
     const numbers = overview.chapters.map((c) => c.chapter);
+    FE.store.set("chapter.tab", tab);
+    if (T2C.TEXT_TABS.includes(tab)) FE.store.set("chapter.texttab", tab);
     ctx.crumbs([{ label: `《${overview.title}》`, href: "#/project" }, { label: `第 ${n} 章` }, { label: TABS.find(([k]) => k === tab)[1] }]);
 
     const body = h("div", { class: "tab-panel" });
@@ -78,11 +81,13 @@
         next ? h("a", { class: "btn btn-sm btn-ghost", href: FE.hash("chapter", next, { tab }) }, `第 ${next} 章 →`) : null,
         h("button", { class: "btn", type: "button", onclick: batch, title: "規劃 → 劇本 → 分鏡 → 出圖 → 輸出頁面" }, "整章批次…")),
       h("div", { class: "row t2c-tight" }, stageChips(st)),
-      rerunBar,
-      h("nav", { class: "tabs", role: "tablist" }, TABS.map(([key, label]) => h("a", {
-        class: ["tab", key === tab && "active"], role: "tab", "aria-selected": key === tab ? "true" : "false",
-        href: FE.hash("chapter", n, { tab: key }),
-      }, label))),
+      T2C.comicTabs(T2C.comicOf(tab), n),
+      T2C.TEXT_TABS.includes(tab) ? h("div", { class: "stack t2c-tight t2c-subtabs" },
+        h("nav", { class: "t2c-tabs", role: "tablist", "aria-label": "章節" }, TABS.filter(([key]) => T2C.TEXT_TABS.includes(key)).map(([key, label]) => h("a", {
+          class: ["t2c-tab", key === tab && "is-active"], role: "tab", "aria-selected": key === tab ? "true" : "false",
+          href: FE.hash("chapter", n, { tab: key }),
+        }, label))),
+        rerunBar) : null,
       body));
 
     T2C.onJobEnd(ctx, (job, r) => {

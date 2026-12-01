@@ -1,4 +1,6 @@
-// 嵌字微調頁（#/letter）：在組好的頁面上拖對話框、尾巴、臉框、狀聲詞，存進 letters/chNNN.json。
+// 嵌字微調：在組好的頁面上拖對話框、尾巴、臉框、狀聲詞，存進 letters/chNNN.json。
+// 兩個入口畫同一個編輯器：章節頁的「嵌字」分頁（#/chapter/<n>?tab=letter&page=<頁>，左欄與分頁列都指這裡），
+// 以及舊的獨立頁 #/letter?project=…&chapter=…&page=…（書籤與舊連結還能用）。
 // 資料格式見 docs/02_資料格式.md 第 10 節。座標：伺服器回傳整頁像素；存檔用「格子比例」。
 (function () {
   "use strict";
@@ -12,10 +14,40 @@
   PAGES.letter = async (ctx) => {
     const q = ctx.query;
     if (!q.project && !T2C.need(ctx, "嵌字")) return;
+    const chapter = parseInt(q.chapter || String(FE.store.get("chapter", 1) || 1), 10) || 1;
+    const page = parseInt(q.page || "1", 10) || 1;
+    ctx.crumbs([{ label: "總覽", href: "#/project" }, { label: `第 ${chapter} 章`, href: FE.hash("chapter", chapter, { tab: "letter", page }) }, { label: `嵌字（第 ${page} 頁）` }]);
+    await editor(ctx, {
+      project: q.project || T2C.project(), chapter, page,
+      mount: (node) => ctx.view(node),
+      go: (next) => FE.go(FE.hash("letter", next)),
+    });
+  };
+
+  // 章節頁的「嵌字」分頁：同一個編輯器畫進分頁底下；換頁留在章節頁。還沒有分鏡或選圖時給一句話，不整頁報錯。
+  T2C.tabs = T2C.tabs || {};
+  T2C.tabs.letter = async (ctx, body, { n }) => {
+    const page = parseInt(ctx.query.page || "1", 10) || 1;
+    try {
+      await editor(ctx, {
+        project: T2C.project(), chapter: n, page, embedded: true,
+        mount: (node) => body.replaceChildren(node),
+        go: (next) => FE.go(FE.hash("chapter", next.chapter, { tab: "letter", page: next.page })),
+      });
+    } catch (error) {
+      if (error.name === "AbortError") throw error;
+      body.replaceChildren(h("div", { class: "stack" },
+        h("div", { class: "alert alert-warn" }, `還不能嵌字：${error.message}`),
+        h("p", { class: "muted" }, "嵌字要先有分鏡與出圖；到「出圖」分頁每格選一張後再回來。"),
+        h("div", { class: "row" }, h("a", { class: "btn", href: FE.hash("chapter", n, { tab: "panels" }) }, "← 到出圖"))));
+    }
+  };
+
+  async function editor(ctx, opts) {
     const st = {
-      project: q.project || T2C.project(),
-      chapter: parseInt(q.chapter || String(FE.store.get("chapter", 1) || 1), 10) || 1,
-      page: parseInt(q.page || "1", 10) || 1,
+      project: opts.project,
+      chapter: opts.chapter,
+      page: opts.page,
       plan: null,
       pages: [],
       draft: {},          // {格 id: {faces?, bubbles?, sfx?}}：這一頁的微調（和存檔的格式相同）
@@ -24,7 +56,6 @@
       busy: 0,
       timer: null,
     };
-    ctx.crumbs([{ label: "總覽", href: "#/project" }, { label: `第 ${st.chapter} 章`, href: FE.hash("chapter", st.chapter, { tab: "pages" }) }, { label: `嵌字（第 ${st.page} 頁）` }]);
 
     const data = await FE.api("/api/letter/plan", { query: { project: st.project, chapter: st.chapter, page: st.page }, signal: ctx.signal });
     st.project = data.project;
@@ -49,10 +80,10 @@
       onchange: (event) => goto({ chapter: event.target.value, page: 1 }),
     });
 
-    ctx.view(h("div", { class: "stack" },
+    opts.mount(h("div", { class: "stack" },
       h("div", { class: "row" },
-        h("h1", { class: "lt-title" }, "嵌字"),
-        h("label", { class: "row lt-inline" }, "章", chapterInput),
+        opts.embedded ? null : h("h1", { class: "lt-title" }, "嵌字"),
+        opts.embedded ? null : h("label", { class: "row lt-inline" }, "章", chapterInput),
         h("label", { class: "row lt-inline" }, "頁", pageSelect),
         h("label", { class: "check" },
           h("input", {
@@ -64,12 +95,12 @@
         h("button", { class: "btn", type: "button", onclick: () => resetAll() }, "本頁全部回到自動"),
         h("button", { class: "btn", type: "button", onclick: () => discard() }, "放棄修改"),
         h("button", { class: "btn btn-primary", type: "button", onclick: () => save() }, "存檔")),
-      h("p", { class: "muted lt-path" }, st.project),
+      opts.embedded ? null : h("p", { class: "muted lt-path" }, st.project),
       h("div", { class: "lt-wrap" }, stage, side)));
 
     function goto(change) {
       const next = Object.assign({ project: st.project, chapter: st.chapter, page: st.page }, change);
-      FE.go(FE.hash("letter", next));
+      opts.go(next);
     }
 
     /* ── 座標換算 ── */

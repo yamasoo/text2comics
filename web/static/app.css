@@ -165,8 +165,16 @@ details.card[open] > summary { margin-bottom: var(--sp-3); }
 .bb-rev-drafts .btn { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 出圖頁的兩個設定：先 profile、再預設，各自一行；寬度克制，不要拉滿整個主欄。 */
-.pn-controls { max-width: 32rem; }
 .pn-controls select { width: 100%; }
+.pn-settings { align-items: flex-end; gap: var(--sp-3); }
+.pn-settings > .field { flex: 1 1 11rem; min-width: 10rem; max-width: 24rem; margin-bottom: 0; }
+.pn-settings > .field.pn-cand-field { flex: 0 0 auto; min-width: 0; }
+.pn-settings .t2c-num { width: 7em; }
+.pn-pagebar, .pn-filterbar { flex-wrap: wrap; gap: 6px; }
+.pn-filterbar label { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; white-space: nowrap; }
+.pn-filterbar .t2c-num { width: 4.5em; }
+.pn-page-done { border-color: var(--ok); color: var(--ok); }
+.sb-pagenav select { width: 100%; }
 .pn-status { margin: 0; }
 
 /* ---------- 繪圖 Prompt TagComplete 補全選單 ---------- */
@@ -210,6 +218,8 @@ details.card[open] > summary { margin-bottom: var(--sp-3); }
   font-size: 13.5px; font-weight: 500;
 }
 .t2c-tab:hover { color: var(--fg); background: var(--bg-sunken); }
+a.t2c-tab, .t2c-comic-tabs .tab { text-decoration: none; }
+.t2c-subtabs { margin-top: -4px; }
 .t2c-tab.is-active {
   color: var(--accent); background: var(--accent-soft);
   border-color: var(--line-strong); font-weight: 600;

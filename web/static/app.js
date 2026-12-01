@@ -1,6 +1,6 @@
 // 文字轉漫畫 的前端進入點：外殼（導覽、任務面板、左側底部的環境狀態）。
 // 各頁在 project.js（新建、開啟、總覽）、chapter.js、storyboard.js、panels.js、bible.js、letter.js、settings.js。
-// 導覽照 docs/06_決策記錄.md D5：專案（新建、開啟）／目前的專案（總覽、章、聖經、嵌字）／系統（設定）。
+// 導覽照 docs/06_決策記錄.md D5，分組與名稱在 1.17 之後改成和 t2vn 一樣（D24）：專案／共用資源（視覺聖經）／漫畫（Comic）六項／系統。
 (async function () {
   "use strict";
 
@@ -12,21 +12,32 @@
   const lastChapter = () => FE.store.get("chapter", 1) || 1;
   const folderName = (path) => String(path || "").split(/[\\/]/).filter(Boolean).pop() || "";
 
-  // 沒有專案時工作入口不出現（D5）；分組標題是 fekit 支援的最細層級，子項縮排在 app.css。
+  // 沒有專案時工作入口不出現（D5）；分組與名稱照 t2vn 的左欄：專案 → 共用資源 → 漫畫（Comic）六項 → 系統。
+  // 漫畫六項＝頁內分頁列（T2C.COMIC_TABS），按了就到那個分頁；章節類的分頁停在目前看的章。
   function nav(route) {
     const has = !!T2C.project();
     const here = route && route.page === "chapter/:n" ? parseInt(route.params.n, 10) : 0;
     const n = here > 0 ? here : lastChapter();
     const items = [
+      { group: "專案" },
       { label: "新建專案", href: "#/new", page: "new" },
       { label: "開啟專案", href: "#/projects", page: "projects" },
     ];
     if (has) {
-      items.push({ group: `目前的專案：${folderName(T2C.project())}` },
-        { label: "總覽", href: "#/project", page: "project" },
-        { label: `第 ${n} 章`, href: FE.hash("chapter", n), page: "chapter/:n" },
+      items.push({ group: `${folderName(T2C.project())} · 共用資源` },
         { label: "視覺聖經", href: "#/bible", page: "bible" },
-        { label: "嵌字", href: "#/letter", page: "letter" });
+        { group: "漫畫（Comic）" },
+        ...T2C.COMIC_TABS.map((t) => ({
+          label: t.nav,
+          href: T2C.comicHref(t.key, n),
+          active: (r) => {
+            if (t.key === "project") return r.page === "project";
+            if (t.key === "letter" && r.page === "letter") return true;
+            if (r.page !== "chapter/:n") return false;
+            const tab = (r.query && r.query.tab) || FE.store.get("chapter.tab", "");
+            return T2C.comicOf(tab) === t.key;
+          },
+        })));
     } else {
       items.push({ group: "（尚未開啟專案）" });
     }

@@ -342,16 +342,19 @@ def _backup_candidates(proj, n, jobs, preset, default_preset, profile, default_p
     return saved
 
 
-def render_task(job, root, n, page=None, panel=None, more=0, seed=None, preset=None, force=None, profile=None, stale_only=False):
+def render_task(job, root, n, page=None, panel=None, more=0, seed=None, preset=None, force=None, profile=None, stale_only=False,
+                candidates=None):
     """出圖。force=None 表示呼叫端沒指定：一般出圖維持原本的「已存在的候選不覆蓋」，
-    只重畫過期格時預設覆蓋同一批 seed（卡片改了，這批圖就是要換成新的；picks 指到的檔名不變）。"""
+    只重畫過期格時預設覆蓋同一批 seed（卡片改了，這批圖就是要換成新的；picks 指到的檔名不變）。
+    candidates：每格補到幾張候選（蓋過 project.yaml 的 candidates）；加畫（more）與指定 seed 時不用。"""
     proj = workspace.open_project(root)
     cfg = config_or_fail()
     overwrite = bool(force)
     try:
         prof = render.resolve_profile(cfg, proj, profile)
         default_profile = comfy.default_profile_name(cfg)
-        jobs = render.chapter_jobs(proj, n, page=page, panel=panel)
+        use_candidates = candidates if (candidates and not more and seed is None) else None
+        jobs = render.chapter_jobs(proj, n, page=page, panel=panel, candidates=use_candidates)
         if stale_only:                   # 只留過期的格（t2c/stale.py）
             wanted = {row["id"] for row in stale.chapter(proj, n)}
             jobs = [j for j in jobs if j["id"] in wanted]
@@ -392,11 +395,29 @@ def start_render(body: dict = Body(...)):
     seed = int(body["seed"]) if body.get("seed") not in (None, "") else None
     stale_only = bool(body.get("stale"))
     force = None if body.get("force") is None else bool(body.get("force"))   # 沒指定就讓 render_task 自己決定
+    candidates = render_candidates(body.get("candidates"))
     what = panel or ("第 %d 頁" % page if page else "整章")
     title = "第 %d 章出圖：%s%s%s" % (n, what, "（只重畫過期的格）" if stale_only else "",
-                                     "（加畫 %d 張）" % more if more else "（重畫 seed %d）" % seed if seed is not None else "")
+                                     "（加畫 %d 張）" % more if more else "（重畫 seed %d）" % seed if seed is not None
+                                     else "（每格 %d 張）" % candidates if candidates else "")
     return runner.start(render_task, str(proj.root), n, page, panel, more, seed, body.get("preset") or None, force,
-                        str(body.get("profile") or "") or None, stale_only, kind="render", title=title).summary()
+                        str(body.get("profile") or "") or None, stale_only, candidates, kind="render", title=title).summary()
+
+
+RENDER_MAX_CANDIDATES = 12
+
+
+def render_candidates(raw):
+    """出圖頁的「候選張數」：空值＝照 project.yaml；否則 1–12 的整數（和 t2vn 的上限相同）。"""
+    if raw in (None, ""):
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise ApiError(400, "候選張數要是 1 到 %d 的整數：%r" % (RENDER_MAX_CANDIDATES, raw), "bad_candidates")
+    if isinstance(raw, bool) or not 1 <= value <= RENDER_MAX_CANDIDATES or str(value) != str(raw).strip():
+        raise ApiError(400, "候選張數要是 1 到 %d 的整數：%r" % (RENDER_MAX_CANDIDATES, raw), "bad_candidates")
+    return value
 
 
 # ---------------------------------------------------------------------------

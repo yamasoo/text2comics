@@ -39,7 +39,7 @@
           h("img", { class: "pg-img", src, alt: `第 ${p.page} 頁`, loading: "lazy", style: { "aspect-ratio": `${data.size[0]} / ${data.size[1]}` } }))
           : h("div", { class: "empty" }, "還沒有輸出"),
         h("div", { class: "row t2c-tight" },
-          h("a", { class: "btn btn-sm", href: FE.hash("letter", { project: T2C.project(), chapter: n, page: p.page }) }, "嵌字微調"),
+          h("a", { class: "btn btn-sm", href: FE.hash("chapter", n, { tab: "letter", page: p.page }) }, "嵌字微調"),
           h("button", { class: "btn btn-sm", type: "button", onclick: () => T2C.run("/api/task/pages", { chapter: n, page: p.page }) }, "只輸出這一頁"),
           p.png ? h("a", { class: "btn btn-sm", download: "", href: `/api/chapter/export?${new URLSearchParams({ project: T2C.project(), chapter: n, format: "pdf", page: p.page })}` }, "這頁 PDF") : null));
     };

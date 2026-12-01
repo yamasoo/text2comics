@@ -137,11 +137,17 @@
       const entries = showAll
         ? st.board.pages.map((page, pi) => ({ page, pi }))
         : [{ page: st.board.pages[sbPage], pi: sbPage }];
-      const nav = total > 1 ? h("div", { class: "row" },
-        h("button", { class: "btn btn-sm", type: "button", disabled: showAll || sbPage <= 0, onclick: () => {
-          sbPage -= 1; FE.store.set(sbPageKey, sbPage);
-          if (st.board.pages[sbPage] && st.board.pages[sbPage].panels.length) select(sbPage, 0); else drawTables();
-        } }, "← 上一頁"),
+      // 換頁：「← 上一頁」「下一頁 →」同一列，頁碼選單放在下一行（和 t2vn 的分鏡分頁一樣）。
+      const nav = total > 1 ? h("div", { class: "stack t2c-tight sb-pagenav" },
+        h("div", { class: "row" },
+          h("button", { class: "btn btn-sm", type: "button", disabled: showAll || sbPage <= 0, onclick: () => {
+            sbPage -= 1; FE.store.set(sbPageKey, sbPage);
+            if (st.board.pages[sbPage] && st.board.pages[sbPage].panels.length) select(sbPage, 0); else drawTables();
+          } }, "← 上一頁"),
+          h("button", { class: "btn btn-sm", type: "button", disabled: showAll || sbPage >= total - 1, onclick: () => {
+            sbPage += 1; FE.store.set(sbPageKey, sbPage);
+            if (st.board.pages[sbPage] && st.board.pages[sbPage].panels.length) select(sbPage, 0); else drawTables();
+          } }, "下一頁 →")),
         h("select", { "aria-label": "分鏡頁碼", onchange: (e) => {
           sbPage = e.target.value === "all" ? "all" : Number(e.target.value);
           FE.store.set(sbPageKey, sbPage);
@@ -150,11 +156,7 @@
         } },
           h("option", { value: "all", selected: showAll }, `全部頁（共 ${total} 頁）`),
           ...st.board.pages.map((pg, idx) => h("option", { value: String(idx), selected: !showAll && sbPage === idx },
-            `第 ${pg.page} 頁（${pg.template}・${pg.panels.length} 格）`))),
-        h("button", { class: "btn btn-sm", type: "button", disabled: showAll || sbPage >= total - 1, onclick: () => {
-          sbPage += 1; FE.store.set(sbPageKey, sbPage);
-          if (st.board.pages[sbPage] && st.board.pages[sbPage].panels.length) select(sbPage, 0); else drawTables();
-        } }, "下一頁 →")) : null;
+            `第 ${pg.page} 頁（${pg.template}・${pg.panels.length} 格）`)))) : null;
       tablesEl.replaceChildren(...[nav, ...entries.map(({ page, pi }) => {
         const tpl = vocab.templates[page.template];
         return h("section", { class: "card card-flat stack t2c-tight" },

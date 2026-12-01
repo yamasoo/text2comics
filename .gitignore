@@ -31,3 +31,15 @@ secrets.json
 
 # 實際作品的工作資料夾（放自己的小說與漫畫專案；範例在 examples/）
 work/
+
+# 內部工作文件：只留在本機，不進公開版（決策 D21，2026-12-01 使用者決定）
+docs/HANDOFF.md
+docs/00_階段計畫.md
+docs/06_決策記錄.md
+docs/07_微調簡報.md
+docs/backlog.md
+docs/qa/
+docs/reports/
+docs/cases/
+docs/archive/
+docs/tasks/

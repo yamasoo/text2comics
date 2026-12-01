@@ -714,6 +714,7 @@
         h("button", { class: "btn", type: "button", onclick: () => importDialog(ctx) }, "匯入整本切章…"),
         h("button", { class: "btn btn-primary", type: "button", onclick: () => addChapter(data.chapters) }, "新增一章")),
       h("p", { class: "muted t2c-small" }, data.root),
+      T2C.comicTabs("project"),
       tabBar,
       paneOverview,
       paneStyle,
