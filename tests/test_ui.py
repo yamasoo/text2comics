@@ -580,7 +580,7 @@ def test_settings_api_carries_stages_and_keyring(tmp_path, monkeypatch):
     monkeypatch.setattr(settings_api, "settings_path", lambda: path)
     monkeypatch.setattr(llm, "keyring_get", lambda account: "")
     data = client.get("/api/settings").json()
-    assert data["stages"] == ["adapt", "script", "storyboard", "bible", "annotate", "plan"]
+    assert data["stages"] == ["adapt", "script", "storyboard", "bible", "annotate", "plan", "qa"]   # qa：V6b 看圖校對
     assert data["stages"] == list(settings.STAGES)
     assert {"available", "service"} <= set(data["keyring"])
     assert data["keyring"]["service"] == "novel-studio" == llm.KEYRING_SERVICE
@@ -746,7 +746,7 @@ def test_static_storyboard_page_nav_prev_next_then_select():
 def test_static_render_tab_follows_t2vn_layout():
     """出圖分頁照 t2vn：頁碼按鈕、篩選按鈕、補這一格／加畫一張／補這一頁；profile、預設、候選張數出圖與補圖共用。"""
     panels = static_text("panels.js")
-    for literal in ("出圖（ComfyUI）", "未選圖先選第 1 張", "補這一格", "加畫一張", "補這一頁", "全頁多出",
+    for literal in ("出圖（ComfyUI）", "未選圖先選", "第 1 張", "最高分", "補這一格", "加畫一張", "補這一頁", "全頁多出",
                     "各加畫", "候選張數（留空＝專案設定）", "出圖設定（整章出圖、補這一頁、補這一格都用這一組）",
                     "只看未選圖", "只看缺圖（0 候選）", "下一步：嵌字 →", "頁面與輸出"):
         assert literal in panels, literal

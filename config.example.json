@@ -45,7 +45,8 @@
     "adapt": "",
     "script": "",
     "storyboard": "",
-    "bible": ""
+    "bible": "",
+    "qa": ""
   },
   "comfy": {
     "_說明": "出圖 profile（N4）：每一組是一種模型家族（kind: moss 或 anima）。同一臺 ComfyUI 只能掛一組模型，換 profile 就要在 ComfyUI 換模型。project.yaml 的 comfy_profile 指定這一部作品用哪一組，沒寫就用 default_profile。沒有 profiles 的舊設定照舊可用：頂層的 workflow／models／presets 等於一組 moss。",
@@ -118,9 +119,11 @@
     "narration_pt": 8.5
   },
   "qa": {
-    "_說明": "自動校對（V6，選用）。臉框偵測要 pip install onnxruntime numpy，模型用 python tools/qa_faces.py --download 下載（deepghs/anime_face_detection，MIT）。偵測結果寫在 build/qa/chNNN.json，嵌字會優先避開偵測到的臉。",
+    "_說明": "自動校對（V6，選用）。臉框偵測要 pip install onnxruntime numpy，模型用 python tools/qa_faces.py --download 下載（deepghs/anime_face_detection，MIT）。偵測結果寫在 build/qa/chNNN.json，嵌字會優先避開偵測到的臉。看圖校對（V6b）用 stage_providers.qa 指定的看圖模型（llama.cpp 跑 Qwen3-VL、Gemini…）；沒指定時只做彩色檢查。",
     "face_model": "models/anime_face/model.onnx",
     "face_variant": "face_detect_v1.4_s",
-    "face_threshold": 0.307
+    "face_threshold": 0.307,
+    "color_threshold": 0.01,
+    "vision_max_side": 768
   }
 }

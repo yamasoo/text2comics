@@ -2,6 +2,7 @@
 // 出圖任務：整章／整頁／一格、加畫 N 張（新 seed，見 docs/05_介面設計.md 第 3 節）、同 seed 重畫。
 // 版面照 t2vn 的出圖分頁：上面一張卡放出圖設定（profile、預設、候選張數，出圖與補圖共用）與整章動作，
 // 下面一張卡是頁碼按鈕、篩選按鈕、這一頁的補圖與加畫，以及每一格。
+// V6b 看圖校對：候選圖帶 qa（{score, issues}）時，縮圖下面標分數與問題，可以依分數排序、篩出有問題的格。
 (function () {
   "use strict";
   const { h, svg } = FE;
@@ -10,6 +11,19 @@
   const r3 = (v) => Math.round(v * 1000) / 1000;
   // 探索用：這一格有角色還沒有卡片，後端照「猜的」外觀出圖，這一格不進 picks（見 docs/07_微調簡報 步驟 2）。
   const exploreOf = (p) => (Array.isArray(p.explore) ? p.explore : []);
+  // 看圖校對（V6b）：分數 ≥80 綠、50–79 黃、<50 紅；沒校對過是 null。
+  const scoreOf = (c) => (c && c.qa && typeof c.qa.score === "number" ? c.qa.score : null);
+  const issuesOf = (c) => (c && c.qa && Array.isArray(c.qa.issues) ? c.qa.issues : []);
+  const scoreKind = (v) => (v >= 80 ? "ok" : v >= 50 ? "warn" : "err");
+  /** 依分數由高到低；沒校對過的排後面、維持原順序（和 t2c/qa.py 的 rank 同一套）。 */
+  const ranked = (cands) => cands.map((c, i) => [c, i]).sort((a, b) => {
+    const sa = scoreOf(a[0]), sb = scoreOf(b[0]);
+    if (sa === null || sb === null) return (sa === null) - (sb === null) || a[1] - b[1];
+    return sb - sa || a[1] - b[1];
+  }).map(([c]) => c);
+  /** 組版會用的那張：已選的，沒選就是第一張（和 compose.default_candidate 大致相同）。 */
+  const usedOf = (p) => (p.pick ? p.candidates.find((c) => c.file === p.pick.image) : p.candidates[0]) || null;
+  const flagged = (p) => issuesOf(usedOf(p)).some((i) => i.code !== "color_soft");
 
   /** compose.crop_window 的同一套算法（比例）：回傳 [x0, y0, x1, y1]。 */
   function cropWindow(src, cell, focus, zoom) {
@@ -91,14 +105,53 @@
     const rendered = data.panels.filter((p) => p.candidates.length).length;
     const picked = data.panels.filter((p) => p.pick).length;
     const unpicked = data.panels.filter((p) => p.candidates.length && !p.pick && !exploreOf(p).length);
+    const anyScore = data.panels.some((p) => p.candidates.some((c) => scoreOf(c) !== null));
+    const sortKey = "render.qasort";
+    let sortByScore = FE.store.get(sortKey, true) !== false;
 
+    // 未選圖的格：校對過就選最高分，沒校對過選第 1 張。
     async function pickAll() {
       try {
-        for (const p of unpicked) await T2C.post("/api/chapter/pick", { chapter: n, panel: p.id, image: p.candidates[0].file }, ctx);
-        FE.toast(`已替 ${unpicked.length} 格先選第 1 張`, "ok");
+        let best = 0;
+        for (const p of unpicked) {
+          const top = ranked(p.candidates)[0];
+          if (scoreOf(top) !== null) best += 1;
+          await T2C.post("/api/chapter/pick", { chapter: n, panel: p.id, image: top.file }, ctx);
+        }
+        FE.toast(best ? `已替 ${unpicked.length} 格選圖（${best} 格依校對分數選最高分）` : `已替 ${unpicked.length} 格先選第 1 張`, "ok");
         FE.route();
       } catch (error) { FE.fail(error); }
     }
+
+    // 看圖校對列（V6b）：狀態、校對按鈕。/api/qa/status 失敗不影響出圖頁。
+    const reviewRow = h("div", { class: "row t2c-small pn-review" });
+    (async () => {
+      let info;
+      try {
+        info = (await T2C.get("/api/qa/status", { chapter: n }, ctx)).review;
+      } catch (error) {
+        if (error.name === "AbortError") return;
+        reviewRow.replaceChildren(h("span", { class: "muted" }, `看圖校對：讀不到狀態（${error.message}）`));
+        return;
+      }
+      if (!info) return;
+      const run = (body) => T2C.run("/api/task/qa_review", Object.assign({ chapter: n }, body));
+      const done = info.vision ? info.vision_done : info.color_done;
+      reviewRow.replaceChildren(...[                   // replaceChildren 會把 null 印成字，先濾掉
+        h("span", { class: "muted" }, "看圖校對："),
+        info.vision
+          ? h("span", { title: info.local ? "本機模型：校對前會請 ComfyUI 卸下模型；出圖批次跑完再校對" : "" },
+            `${info.provider}${info.local ? "（本機）" : ""}，已校對 ${done}／${info.total} 張`)
+          : h("span", { class: "muted", title: info.reason }, `沒有看圖模型，只做彩色檢查（已檢查 ${info.color_done}／${info.total} 張）`),
+        info.total ? h("button", { class: "btn btn-sm", type: "button", title: "只校對每一格選定（或組版會暫用）的圖",
+          onclick: () => run({ picks_only: true }) }, "校對選定的圖") : null,
+        info.total ? h("button", { class: "btn btn-sm", type: "button", title: "校對這一章所有候選圖；校對過、圖沒換的會略過",
+          onclick: () => run({}) }, "校對全部候選") : null,
+        info.total && info.vision ? h("button", { class: "btn btn-sm btn-ghost", type: "button", title: "不呼叫看圖模型，只量彩色殘留（很快）",
+          onclick: () => run({ color_only: true }) }, "只做彩色檢查") : null,
+        info.vision ? null : h("a", { class: "btn btn-sm btn-ghost", href: "#/settings", title: info.reason }, "指定看圖模型…"),
+      ].filter(Boolean));
+    })();
 
     /* ── 頁碼按鈕（第 N 頁 已選／格數）＋篩選按鈕＋這一頁的補圖、加畫：版面照 t2vn 的出圖分頁 ── */
     const filterKey = "render.filter";
@@ -109,6 +162,7 @@
       ["stale", "只看過期"],
       ["explore", "只看探索用"],
       ["picked", "只看已選"],
+      ["flagged", "只看有問題"],
     ];
     const counts = {
       "": data.panels.length,
@@ -117,6 +171,7 @@
       stale: data.panels.filter((p) => p.stale).length,
       explore: data.panels.filter((p) => exploreOf(p).length).length,
       picked,
+      flagged: data.panels.filter(flagged).length,
     };
     const stored = FE.store.get(filterKey, "");
     let filter = FILTERS.some(([value]) => value === stored) ? stored : "";
@@ -126,7 +181,8 @@
           : filter === "stale" ? !!p.stale
             : filter === "explore" ? exploreOf(p).length > 0
               : filter === "picked" ? !!p.pick
-                : true
+                : filter === "flagged" ? flagged(p)
+                  : true
     );
     const pages = data.pages.slice();
     const pageKey = `render.page.${n}`;
@@ -171,9 +227,13 @@
       filterBar.replaceChildren(
         ...FILTERS.filter(([value]) => !value || counts[value]).map(([value, label]) => h("button", {
           class: ["btn btn-sm", filter === value ? "btn-primary" : "btn-ghost"], type: "button",
-          title: value === "stale" ? "過期＝卡片的外觀改了、這一格要重畫" : value === "explore" ? "探索用＝有角色還沒有卡片，不進 picks" : "",
+          title: value === "stale" ? "過期＝卡片的外觀改了、這一格要重畫" : value === "explore" ? "探索用＝有角色還沒有卡片，不進 picks"
+            : value === "flagged" ? "看圖校對：選定（或組版會暫用）的那張有問題" : "",
           onclick: () => { filter = value; FE.store.set(filterKey, filter); draw(); },
         }, value ? `${label}（${counts[value]}）` : label)),
+        ...(anyScore ? [h("label", { class: "row t2c-inline t2c-small", title: "候選圖依看圖校對的分數由高到低排；沒校對過的排後面" },
+          h("input", { type: "checkbox", checked: sortByScore, onchange: (e) => { sortByScore = e.target.checked; FE.store.set(sortKey, sortByScore); draw(); } }),
+          "依校對分數排序")] : []),
         ...(single ? [
           h("span", { class: "grow" }),
           h("button", { class: "btn btn-sm", type: "button", title: "這一頁還沒畫到候選張數的格補齊", onclick: () => render({ page: activePage }) }, `補第 ${activePage} 頁`),
@@ -210,10 +270,11 @@
         h("div", { class: "row" },
           h("button", { class: "btn btn-primary", type: "button", title: "整章還沒畫到候選張數的格補齊（已有的不重畫）", onclick: () => render({}) }, "出圖（ComfyUI）"),
           h("button", { class: "btn", type: "button", disabled: !unpicked.length, onclick: pickAll,
-            title: "把還沒選圖、但已經有候選圖的格子，全部先選第 1 張（之後隨時可換）" },
-          unpicked.length ? `未選圖先選第 1 張（${unpicked.length} 格）` : "未選圖先選第 1 張"),
+            title: "把還沒選圖、但已經有候選圖的格子先選一張：校對過的選最高分，沒校對過的選第 1 張（之後隨時可換）" },
+          unpicked.length ? `未選圖先選${anyScore ? "最高分" : "第 1 張"}（${unpicked.length} 格）` : `未選圖先選${anyScore ? "最高分" : "第 1 張"}`),
           h("span", { class: "grow" }),
           h("a", { class: "btn", href: FE.hash("chapter", n, { tab: "letter" }) }, "下一步：嵌字 →")),
+        reviewRow,
         h("p", { class: "muted t2c-small" }, "出完在下面每格挑一張（點縮圖就是選它；沒選的格組版時暫用第一張）；組版與下載在「頁面與輸出」分頁。")),
       h("section", { class: "card stack" }, pageBar, filterBar, listHost)));
     draw();
@@ -222,12 +283,14 @@
       const chosen = p.pick && p.pick.image;
       const explore = exploreOf(p);
       const locked = explore.length > 0;          // 探索用不進 picks：這一格的角色還沒有卡片
-      const thumbs = p.candidates.map((c) => h("figure", { class: ["pn-cand", c.file === chosen && "pn-picked"] },
+      const order = sortByScore ? ranked(p.candidates) : p.candidates;
+      const thumbs = order.map((c) => h("figure", { class: ["pn-cand", c.file === chosen && "pn-picked"] },
         h("button", { class: "pn-thumb", type: "button", disabled: locked,
           title: locked ? "探索用：這一格不能選圖（先把這幾張卡片做出來，再重畫這一格）"
             : `選這張（seed ${c.seed}${c.preset ? "，" + c.preset : ""}${c.profile ? "，profile " + c.profile : ""}）`,
           onclick: locked ? null : () => choose(p, c.file) },
           h("img", { src: T2C.img(`${data.renders}/${c.file}`, THUMB), alt: c.file, loading: "lazy" })),
+        qaLine(c),
         h("figcaption", { class: "row t2c-tight" },
           h("span", { class: "grow t2c-small" }, `s${c.seed}`, c.preset ? h("span", { class: "chip" }, c.preset) : null,
             c.profile ? h("span", { class: "chip chip-info", title: `出圖 profile：${c.profile}` }, c.profile) : null,
@@ -265,6 +328,17 @@
             title: "這一格補到候選張數（已有的不重畫）", onclick: () => render({ panel: p.id }) }, "補這一格"),
           h("button", { class: "btn btn-sm", type: "button", title: "這一格再多畫一張（新 seed）", onclick: () => render({ panel: p.id, more: 1 }) }, "加畫一張"),
           h("button", { class: "btn btn-sm btn-ghost", type: "button", onclick: () => render({ page: p.page }) }, "補這一頁")));
+    }
+
+    /** 縮圖下面一行：校對分數＋問題（沒校對過就不顯示）。 */
+    function qaLine(c) {
+      const score = scoreOf(c);
+      if (score === null) return null;
+      const issues = issuesOf(c);
+      const what = (c.qa.checked || []).includes("vision") ? `看圖校對${c.qa.model ? "（" + c.qa.model + "）" : ""}` : "只做了彩色檢查";
+      return h("div", { class: "row t2c-tight pn-qa", title: `${what}：${issues.length ? issues.map((i) => i.text).join("、") : "沒發現問題"}` },
+        h("span", { class: `chip chip-${scoreKind(score)}` }, `${score} 分`),
+        ...issues.map((i) => T2C.chip(i.text.length > 14 ? i.text.slice(0, 13) + "…" : i.text, i.code === "color_soft" ? "info" : "warn")));
     }
 
     async function choose(p, file) {

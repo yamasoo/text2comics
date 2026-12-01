@@ -17,8 +17,9 @@
   const MODELS_HINT = "同一臺 ComfyUI 一次只掛一組模型：換 profile 就要先在 ComfyUI 換成那一組的模型；專案用哪一組由 project.yaml 的 comfy_profile 決定。";
   const DL = { unet: "t2c-dl-unet", clip: "t2c-dl-clip", vae: "t2c-dl-vae", sampler: "t2c-dl-sampler", scheduler: "t2c-dl-scheduler", lora: "t2c-dl-lora" };
   const LIST_KEYS = ["unet", "clip", "vae", "lora", "sampler", "scheduler"];
-  // stage_providers 的六個鍵（t2c/settings.py 的 STAGES）中文名：環境卡的「用在」那一欄用
-  const STAGE_TEXT = { adapt: "改編規劃", script: "劇本", storyboard: "分鏡", bible: "視覺聖經", annotate: "切對話", plan: "頁數規劃" };
+  // stage_providers 的七個鍵（t2c/settings.py 的 STAGES）中文名：環境卡的「用在」那一欄用。
+  // qa（看圖校對，V6b）不退回預設 provider：沒指定就只做彩色檢查。
+  const STAGE_TEXT = { adapt: "改編規劃", script: "劇本", storyboard: "分鏡", bible: "視覺聖經", annotate: "切對話", plan: "頁數規劃", qa: "看圖校對" };
 
   const isDict = (value) => !!value && typeof value === "object" && !Array.isArray(value);
   const namesOf = (table) => Object.keys(table || {}).filter((key) => !key.startsWith("_"));
@@ -605,7 +606,7 @@
 
     function stageSelect(key) {
       const select = h("select", { "aria-label": "階段 " + key + " 用哪個 provider" },
-        h("option", { value: "" }, "（用 default_provider）"),
+        h("option", { value: "" }, key === "qa" ? "（不用看圖模型，只做彩色檢查）" : "（用 default_provider）"),
         draft.providers.map((p) => h("option", {
           value: String(p.id), selected: String(draft.stage_providers[key] || "") === String(p.id),
         }, String(p.id))));

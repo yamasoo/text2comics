@@ -10,7 +10,7 @@ from fastapi import APIRouter, Body
 
 from fekit import ApiError, JobError, JobStopped
 
-from t2c import adapt, bible, comfy, compose, gpu, layout, letter, llm, qa, render, reverse, stale, workspace
+from t2c import adapt, bible, comfy, compose, gpu, layout, letter, llm, qa, render, reverse, stale, vision, workspace
 from t2c.compile import CompileError
 from t2c.project import ProjectError
 
@@ -699,8 +699,16 @@ def qa_status(project: str, chapter: int):
         raise ApiError(400, str(error), "bad_qa")
     images = qa.chapter_images(proj, chapter)
     done = sum(1 for p in images if qa.faces_for(data, p) is not None)
+    prov, vwhy = vision.provider(cfg)
+    reviewed = [qa.review_for(data, p) for p in images]
     return {"faces": {"ready": opts is not None, "reason": why, "done": done, "total": len(images),
-                      "model": data.get("faces_model", "")}}
+                      "model": data.get("faces_model", "")},
+            "review": {"vision": prov is not None, "reason": vwhy,
+                       "provider": (prov or {}).get("name") or (prov or {}).get("id") or "",
+                       "local": bool(prov and gpu.is_local(prov)), "total": len(images),
+                       "color_done": sum(1 for r in reviewed if r and "color" in r),
+                       "vision_done": sum(1 for r in reviewed if r and "people" in r),
+                       "model": data.get("review_model", "")}}
 
 
 @router.post("/api/task/qa_faces")
@@ -708,3 +716,44 @@ def start_qa_faces(body: dict = Body(...)):
     proj, n = body_project(body), chapter(body.get("chapter"))
     return runner.start(qa_faces_task, str(proj.root), n, bool(body.get("picks_only")), bool(body.get("force")),
                         kind="qa_faces", title="第 %d 章偵測臉框" % n).summary()
+
+
+
+# ---------------------------------------------------------------------------
+# 自動校對（V6b）：看圖校對＋候選排序
+# ---------------------------------------------------------------------------
+def qa_review_task(job, root, n, picks_only=False, force=False, color_only=False):
+    proj = workspace.open_project(root)
+    cfg = config_or_fail()
+    prov, why = (None, "只做彩色檢查") if color_only else vision.provider(cfg)
+    if prov is None:
+        job.say("沒有看圖模型：%s" % why, "warn")
+    elif gpu.is_local(prov):                         # 本機看圖模型：先請 ComfyUI 讓出 VRAM（出圖批次之後跑）
+        if gpu.comfy_free((cfg.get("comfy") or {}).get("url") or "http://127.0.0.1:8188"):
+            job.say("已請 ComfyUI 卸下模型，讓出 VRAM 給看圖模型（%s）" % (prov.get("name") or prov.get("id")))
+    try:
+        result = vision.review_chapter(
+            proj, n, prov=prov, cfg=cfg, picks_only=picks_only, force=force, checkpoint=job.checkpoint,
+            should_stop=lambda: job.stopping,
+            progress=lambda i, total, name: job.set(progress=(i, total), note=name))
+    except llm.Cancelled as error:
+        _stopped_or(job, error)
+    except (vision.VisionError, qa.QaError) as error:
+        raise JobError(str(error))
+    except CORE_ERRORS as error:
+        _fail(error)
+    for line in result["errors"]:
+        job.say("看圖模型失敗：%s" % line, "warn")
+    what = "看圖＋彩色" if result["vision"] else "彩色"
+    text = "%s校對 %d 張、略過 %d 張（校對過）；%d 張有問題" % (what, result["done"], result["skipped"], result["issues"])
+    if result["failed"]:
+        text += "；%d 張看圖模型沒回答（下次會重試）" % result["failed"]
+    return _result(text, proj, n, ["panels"])
+
+
+@router.post("/api/task/qa_review")
+def start_qa_review(body: dict = Body(...)):
+    proj, n = body_project(body), chapter(body.get("chapter"))
+    color_only = bool(body.get("color_only"))
+    return runner.start(qa_review_task, str(proj.root), n, bool(body.get("picks_only")), bool(body.get("force")), color_only,
+                        kind="qa_review", title="第 %d 章%s校對" % (n, "彩色" if color_only else "看圖")).summary()

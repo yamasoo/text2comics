@@ -121,6 +121,9 @@ details.card[open] > summary { margin-bottom: var(--sp-3); }
 .pn-cands { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .pn-cand { margin: 0; width: 11rem; border: 2px solid transparent; border-radius: var(--radius); padding: 2px; }
 .pn-cand.pn-picked { border-color: var(--ok); background: var(--ok-soft); }
+.pn-qa { flex-wrap: wrap; gap: 2px; margin: 2px 0; }
+.pn-qa .chip { font-size: 0.72rem; padding: 0 0.35rem; }
+.pn-review { flex-wrap: wrap; gap: 6px; align-items: center; }
 .pn-thumb { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
 .pn-thumb img { display: block; width: 100%; height: auto; border-radius: calc(var(--radius) - 2px); }
 .pn-thumb:hover img { outline: 2px solid var(--accent); }

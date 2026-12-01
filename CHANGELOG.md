@@ -1,5 +1,16 @@
 # 更新紀錄
 
+## 1.21.0 — 2026-12-01（V6b：看圖校對＋候選排序）
+
+- **看圖校對**（`t2c/vision.py`，核心，只用標準函式庫與 Pillow）：每張候選圖量**彩色殘留**（Pillow，RGB 最大減最小 > 32 的像素比例，不需要模型）；有指定看圖模型時再問**人數、多出的字、同一人畫兩次**（走 `t2c/llm.py` 的 OpenAI 相容路徑，文字＋`image_url` 的多段內容；圖縮到長邊 768 px 的 JPEG；`temperature 0`、JSON 模式、Qwen3 關思考）。看圖模型某一張失敗時記下來、繼續下一張，下次重試。
+- **看圖模型用 `stage_providers.qa` 指定**，不退回 `default_provider`（DeepSeek 看不了圖）；沒指定時只做彩色檢查。設定頁的階段下拉多一個 `qa`（「看圖校對」），環境卡的「用在」會列出來。本機看圖模型：校對開始時請 ComfyUI 卸下模型（出圖時照舊會問 llama-server 還開著）。
+- **Gemini 也能看圖**：`llm.py` 把 OpenAI 的多段內容轉成 Gemini 的 `inline_data`；token 估算不再把 base64 當文字算（一張圖估 1024）。
+- **結果寫在 `build/qa/chNNN.json` 每張圖的 `review`**（自己帶圖檔指紋，和 V6a 的 `faces` 分開）。只記「看到什麼」；分數在讀取時由分鏡與專案設定算（`qa.review_score`）：人數差 1 扣 35、差 2 以上扣 50、多出文字 30、同一人兩次 15、彩色殘留 25；組版會再轉黑白（`gray`、`finish`）時彩色只提醒。`qa.rank`／`qa.best` 排序。決策 D25。
+- **出圖頁**：上方多一列「看圖校對」（用哪個模型、已校對幾張、「校對選定的圖」「校對全部候選」「只做彩色檢查」）；縮圖下面標分數（綠／黃／紅）與問題；「依校對分數排序」（預設開）；篩選「只看有問題」（選定或暫用的那張有問題）；「未選圖先選最高分」（沒校對過的照舊選第 1 張）。API：`POST /api/task/qa_review`（`picks_only`、`force`、`color_only`）、`GET /api/qa/status` 多 `review`、`GET /api/chapter/panels` 的每個候選多 `qa`（`vision.attach_scores`，t2vn 也能用）。
+- **命令列 `tools/qa_panels.py`**：`<專案> <章> [--picks] [--force] [--color-only]`；`--template labels.json` 產生人工標記檔、`--eval labels.json` 算抓到率與誤報率（列出漏掉與誤報的檔名）。
+- **設定**：`config.example.json` 的 `stage_providers.qa`、`qa.color_threshold`（0.01）、`qa.vision_max_side`（768）。
+- **測試**：`tests/test_qa_review.py`（19 項，含假的 OpenAI 相容看圖伺服器：收到的是 JPEG data URL、縮到指定大小、串流回答；失敗重試；只做彩色再補看圖；API 與出圖頁接線）。`python -m pytest tests` → **738 passed、2 skipped**（雲端）。**真的 Qwen3-VL 準不準還沒驗**：要你在實機跑一章、用 `--template`／`--eval` 量。
+
 ## 1.20.0 — 2026-12-01（V6a：臉框自動偵測，嵌字優先避開真正的臉）
 
 - **選用的動漫臉框偵測**（`t2c_extra/face_detect.py`，需要 `pip install onnxruntime numpy`）：deepghs/anime_face_detection 的 YOLOv8 ONNX 模型（MIT），CPU 執行；等比縮放補灰、解碼 `(1, 5, N)`／`(1, N, 5)` 兩種輸出、NMS、換回原圖比例。`tools/qa_faces.py`：`--download` 下載模型、`<專案> <章> [--picks] [--force]` 偵測。選用依賴不進 `t2c/`。

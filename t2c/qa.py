@@ -11,6 +11,14 @@
                                       "faces": [{"box": [0.4, 0.1, 0.6, 0.35], "score": 0.91}]}}}
 
 圖檔的大小或修改時間和紀錄對不上（重畫過、被換掉）就當作沒有結果，不會拿舊的臉框去用。
+
+V6b 的看圖校對寫在同一筆的 "review"（自己帶一份圖檔指紋，和 faces 互不影響）：
+
+    "review": {"panel": "p001_k1", "bytes": 123456, "mtime": 1700000000, "at": 1700000100,
+               "color": 0.0, "model": "qwen3-vl-8b",
+               "people": 1, "crowd": false, "duplicate": false, "text": false, "text_where": ""}
+
+review 只記「看到什麼」；分數與問題由 review_score(紀錄, 這一格的期望) 在讀取時算。
 """
 import json
 import os
@@ -157,3 +165,106 @@ def detect_chapter(project, chapter, detector, picks_only=False, force=False, ch
             save(project, chapter, data)
     saved = save(project, chapter, data) if todo or not qa_path(project, chapter).is_file() else qa_path(project, chapter)
     return {"done": len(todo), "skipped": len(images) - len(todo), "faces": found, "path": saved}
+
+
+# ---------------------------------------------------------------------------
+# 看圖校對（V6b）
+# ---------------------------------------------------------------------------
+VISION_KEYS = ("people", "crowd", "duplicate", "text", "text_where")
+
+# 扣分（從 100 扣起，最低 0）。改這裡要一併改 docs/02_資料格式.md 第 23 節的表。
+PENALTY = {"people": 35, "people_far": 50, "text": 30, "duplicate": 15, "color": 25}
+
+
+def record_review(data, image_path, panel_id, seen, model="", at=0):
+    """把一張圖的校對結果寫進 data（還沒存檔）。seen＝{"color": 比例, 以及看圖模型的 VISION_KEYS}。"""
+    name = Path(image_path).name
+    entry = dict(data["images"].get(name) or {})
+    review = {"panel": str(panel_id)}
+    review.update(stamp(image_path))
+    if at:
+        review["at"] = int(at)
+    if seen.get("color") is not None:
+        review["color"] = round(float(seen["color"]), 4)
+    if "people" in seen:
+        for key in VISION_KEYS:
+            if key in seen:
+                review[key] = seen[key]
+        if model:
+            review["model"] = str(model)
+    entry["review"] = review
+    data["images"][name] = entry
+    return review
+
+
+def review_for(data, image_path):
+    """某張圖的校對紀錄；沒校對過或圖已經換掉回傳 None。"""
+    if not data or image_path is None:
+        return None
+    entry = (data.get("images") or {}).get(Path(image_path).name)
+    review = (entry or {}).get("review")
+    if not isinstance(review, dict) or not _fresh(review, image_path):
+        return None
+    return review
+
+
+def review_missing(data, image_path, need_vision=True):
+    """這張圖要不要（再）校對：沒紀錄、圖換過，或這次要問看圖模型但上次只做了彩色檢查。"""
+    review = review_for(data, image_path)
+    if review is None or "color" not in review:
+        return True
+    return bool(need_vision) and "people" not in review
+
+
+def review_score(review, expect=None):
+    """紀錄＋期望 → {"score": 0–100 或 None, "issues": [{"code", "text"}], "checked": [做過的項目]}。
+
+    expect＝{"people": 人數, "text": 准不准有字, "mono": 要不要黑白, "converted": 出圖後會不會再轉黑白}；
+    沒有期望（分鏡編譯不了）時只看得出「有沒有字」「同一人畫兩次」。"""
+    if not review:
+        return {"score": None, "issues": [], "checked": []}
+    expect = expect or {}
+    score, issues, checked = 100, [], []
+    if "people" in review:
+        checked.append("vision")
+        want = expect.get("people")
+        got = review.get("people")
+        if isinstance(want, int) and isinstance(got, int) and got != want:
+            far = abs(got - want) >= 2
+            score -= PENALTY["people_far" if far else "people"]
+            issues.append({"code": "people", "text": "人數 %d（分鏡 %d）" % (got, want)})
+        if review.get("text") and not expect.get("text"):
+            score -= PENALTY["text"]
+            where = review.get("text_where") or ""
+            issues.append({"code": "text", "text": "多出文字" + ("：" + where if where else "")})
+        if review.get("duplicate"):
+            score -= PENALTY["duplicate"]
+            issues.append({"code": "duplicate", "text": "同一人可能畫了兩次"})
+    if review.get("color") is not None:
+        checked.append("color")
+        ratio = float(review["color"])
+        threshold = float(expect.get("color_threshold") or 0.01)
+        if expect.get("mono") and ratio > threshold:
+            pct = "%.0f%%" % (ratio * 100) if ratio >= 0.01 else "%.1f%%" % (ratio * 100)
+            if expect.get("converted"):          # 組版會再轉黑白：只提醒、不扣分
+                issues.append({"code": "color_soft", "text": "彩色 %s（組版會轉黑白）" % pct})
+            else:
+                score -= PENALTY["color"]
+                issues.append({"code": "color", "text": "彩色殘留 %s" % pct})
+    return {"score": max(score, 0), "issues": issues, "checked": checked}
+
+
+def rank(names, reviews):
+    """候選檔名依分數由高到低排；沒校對過的排在後面，維持原本順序。reviews＝{檔名: review_score 的結果}。"""
+    order = {name: i for i, name in enumerate(names)}
+
+    def key(name):
+        score = (reviews.get(name) or {}).get("score")
+        return (0, -score, order[name]) if score is not None else (1, 0, order[name])
+    return sorted(names, key=key)
+
+
+def best(names, reviews):
+    """分數最高的候選；都沒校對過回傳 None。"""
+    ranked = rank(names, reviews)
+    return ranked[0] if ranked and (reviews.get(ranked[0]) or {}).get("score") is not None else None

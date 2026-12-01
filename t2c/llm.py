@@ -226,9 +226,20 @@ def estimate_tokens(text, prov=None):
     return int(round(cjk * cjk_ratio(prov or {}) + other / 4.0))
 
 
+IMAGE_TOKENS = 1024     # 一張圖粗估幾 token（V6b 送的圖長邊 768 px，Qwen3-VL 約 600–800）
+
+
+def _content_tokens(content, prov):
+    if isinstance(content, str):
+        return estimate_tokens(content, prov)
+    if isinstance(content, list):          # 多段內容：圖不照 base64 的字數算
+        return sum(IMAGE_TOKENS if isinstance(p, dict) and p.get("type") == "image_url"
+                   else estimate_tokens(p.get("text") if isinstance(p, dict) else str(p), prov) for p in content)
+    return estimate_tokens(json.dumps(content, ensure_ascii=False), prov)
+
+
 def estimate_messages(messages, prov=None):
-    return sum(estimate_tokens(m.get("content") if isinstance(m.get("content"), str) else json.dumps(m.get("content"), ensure_ascii=False), prov) + 4
-               for m in messages)
+    return sum(_content_tokens(m.get("content"), prov) + 4 for m in messages)
 
 
 def context_left(prov, messages, max_tokens=None):
@@ -423,23 +434,45 @@ def _gemini_headers(prov):
     return headers
 
 
+_DATA_URL = re.compile(r"^data:([\w/+.-]+);base64,(.*)$", re.S)
+
+
+def _gemini_parts(content):
+    """[{"type": "text"}, {"type": "image_url", "image_url": {"url": "data:…"}}] → Gemini 的 parts。
+    只接受 data URL 的圖（Gemini 不會幫你下載網址）。"""
+    parts = []
+    for piece in content:
+        if not isinstance(piece, dict):
+            continue
+        if piece.get("type") == "text":
+            parts.append({"text": str(piece.get("text") or "")})
+        elif piece.get("type") == "image_url":
+            url = str((piece.get("image_url") or {}).get("url") or "")
+            match = _DATA_URL.match(url)
+            if not match:
+                raise LLMError("Gemini 只能送內嵌的圖（data URL），不能送網址：%s" % url[:60])
+            parts.append({"inline_data": {"mime_type": match.group(1), "data": match.group(2)}})
+    return parts or [{"text": ""}]
+
+
 def _gemini_build_body(prov, messages, json_mode=False, max_tokens=None, stage=None, temperature=None):
     """將 OpenAI 格式 messages 轉為 Google Gemini 原生 generateContent 請求體。"""
     sys_parts, contents = [], []
     for m in messages or []:
         role = (m.get("role") or "user").lower()
-        txt = m.get("content") or ""
-        if not isinstance(txt, str):
-            txt = json.dumps(txt, ensure_ascii=False)
+        content = m.get("content") or ""
+        if isinstance(content, list):                 # OpenAI 的多段內容（文字＋圖，V6b 看圖校對用）
+            parts = _gemini_parts(content)
+        else:
+            parts = [{"text": content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)}]
         if role == "system":
-            if txt.strip():
-                sys_parts.append({"text": txt})
+            sys_parts += [p for p in parts if p.get("text", "").strip()]
             continue
         g_role = "model" if role == "assistant" else "user"
         if contents and contents[-1]["role"] == g_role:
-            contents[-1]["parts"].append({"text": txt})
+            contents[-1]["parts"].extend(parts)
         else:
-            contents.append({"role": g_role, "parts": [{"text": txt}]})
+            contents.append({"role": g_role, "parts": parts})
     if not contents:
         contents = [{"role": "user", "parts": [{"text": ""}]}]
 

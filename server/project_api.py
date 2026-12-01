@@ -10,7 +10,7 @@ from PIL import Image
 
 from fekit import ApiError
 
-from t2c import comfy, compose, export, finish, gpu, importer, layout, llm, render, stale, styles, workspace
+from t2c import comfy, compose, export, finish, gpu, importer, layout, llm, render, stale, styles, vision, workspace
 
 from .common import SAMPLE, body_project, chapter, config, guard
 from .common import project as open_project
@@ -162,6 +162,8 @@ def env(project: str = "", profile: str = ""):
     for stage in ("adapt", "script", "storyboard", "bible"):
         prov = gpu.stage_provider(cfg, stage)
         stages[stage] = prov.get("id") if prov else ""
+    qa_prov, _why = vision.provider(cfg)            # 看圖校對：只認明確指定的（V6b）
+    stages["qa"] = qa_prov.get("id") if qa_prov else ""
     providers = []
     for prov in cfg.get("providers") or []:
         if not isinstance(prov, dict):
@@ -519,6 +521,7 @@ def panels(project: str = "", chapter_no: int = Query(1, alias="chapter"), profi
                            unresolved=unresolved.get(row["id"], []), stale=row["id"] in stale_ids)
                       for row in data["panels"]]
     cfg = config()
+    vision.attach_scores(proj, n, data, cfg)               # V6b：每個候選帶 qa（沒校對過是 null）
     chapter_profile = _project_profile(cfg, proj)
     viewed = chapter_profile
     if str(profile or "").strip():
