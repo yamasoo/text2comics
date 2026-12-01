@@ -205,6 +205,19 @@ def letter_save(body: dict = Body(...)):
 
 # ---- 頁面與靜態檔 ---------------------------------------------------------------
 
+class NoCacheStaticFiles(StaticFiles):
+    """StaticFiles 只送 ETag／Last-Modified，補上 Cache-Control: no-cache。
+
+    no-cache 是「每次回訪都回伺服器驗證」：檔沒變就靠 ETag 回 304，改了立刻拿到新版。
+    （微7-7 在舊開發線做過，1.16 回饋時漏掉；1.18.0 改了 JS 後要 Ctrl+F5 才正常，2026-12-01 補回。）
+    """
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers.setdefault("cache-control", "no-cache")
+        return response
+
+
 @app.get("/")
 def index():
     return fe.page(WEB / "index.html")                 # 把權杖寫進 <meta>，所以首頁不放在靜態資料夾
@@ -212,5 +225,5 @@ def index():
 
 for sub in ("css", "fe", "vendor"):                    # 只公開瀏覽器要用的部分（不含 py/）
     if (FEKIT / sub).is_dir():
-        app.mount("/fekit/" + sub, StaticFiles(directory=FEKIT / sub), name="fekit-" + sub)
-app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
+        app.mount("/fekit/" + sub, NoCacheStaticFiles(directory=FEKIT / sub), name="fekit-" + sub)
+app.mount("/static", NoCacheStaticFiles(directory=WEB / "static"), name="static")

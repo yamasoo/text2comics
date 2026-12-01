@@ -1,5 +1,9 @@
 # 更新紀錄
 
+## 1.18.0 之後（還沒升版號，2026-12-01）
+
+- **靜態檔補回 `Cache-Control: no-cache`**（`app.py` 的 `NoCacheStaticFiles`、`tests/test_static_cache.py`）：舊開發線在微7-7 做過，1.16 回饋時漏掉，所以 1.18.0 改了 JS 之後，瀏覽器混用新舊快取（「`T2C.comicTabs is not a function`」），要 Ctrl+F5 才正常。現在每次載入都會跟伺服器確認，檔案沒變就回 304。`pytest` → 612 passed、2 skipped（雲端）。
+
 ## 1.18.0 — 2026-12-01（介面照 t2vn：左欄與分頁順序、分鏡換頁、出圖分頁；出圖與補圖都能選候選張數）
 
 這一版把 1.17.0 之後的 5 個 commit（下面「1.17.0 之後」那幾條）一起算進來。
