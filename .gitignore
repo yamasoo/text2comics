@@ -29,6 +29,9 @@ secrets.json
 **/pages/
 **/out/
 
+# 選用模型（臉框偵測等，自己下載）
+models/
+
 # 實際作品的工作資料夾（放自己的小說與漫畫專案；範例在 examples/）
 work/
 

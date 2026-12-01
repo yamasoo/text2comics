@@ -116,5 +116,11 @@
     "vertical": true,
     "dialogue_pt": 9,
     "narration_pt": 8.5
+  },
+  "qa": {
+    "_說明": "自動校對（V6，選用）。臉框偵測要 pip install onnxruntime numpy，模型用 python tools/qa_faces.py --download 下載（deepghs/anime_face_detection，MIT）。偵測結果寫在 build/qa/chNNN.json，嵌字會優先避開偵測到的臉。",
+    "face_model": "models/anime_face/model.onnx",
+    "face_variant": "face_detect_v1.4_s",
+    "face_threshold": 0.307
   }
 }
