@@ -49,7 +49,7 @@ def _check_page(page, label):
     for key in ("width_mm", "height_mm", "width_px"):
         if key in page:
             _number(page[key], "%s：page.%s" % (label, key), positive=True)
-    for key in ("gutter_px", "frame_px"):
+    for key in ("gutter_px", "gutter_x_px", "gutter_y_px", "frame_px"):
         if key in page:
             _number(page[key], "%s：page.%s" % (label, key))
     if "margin" in page:
@@ -286,12 +286,22 @@ def inset_polygon(points, distances):
     return out
 
 
+def gutter_xy(page):
+    """回傳 (左右格間距 gutter_x_px, 上下段間距 gutter_y_px)。未指定時退回 gutter_px。
+    日漫閱讀原則：段間距（gutter_y_px）大於格間距（gutter_x_px），視線才會自然走右→左、上→下。"""
+    base = float(page.get("gutter_px", 0))
+    gx = float(page.get("gutter_x_px", base))
+    gy = float(page.get("gutter_y_px", base))
+    return gx, gy
+
+
 def panel_poly_px(page, box, shape):
     """斜格在整頁上的像素多邊形（已扣掉一半的 gutter：貼著頁面內框的邊不扣，和 panel_rect_px 同規則），
     與它的外接矩形 (left, top, right, bottom)（四捨五入成整數，組版裁圖用）。"""
     points = check_shape(shape, box)
     left, top, right, bottom = inner_rect(page)
-    half = page.get("gutter_px", 0) / 2
+    gx, gy = gutter_xy(page)
+    half_x, half_y = gx / 2.0, gy / 2.0
     w, h = right - left, bottom - top
     eps = 1e-6
     distances = []
@@ -299,7 +309,13 @@ def panel_poly_px(page, box, shape):
         (ax, ay), (bx, by) = points[i], points[(i + 1) % len(points)]
         on_border = ((ax < eps and bx < eps) or (ax > 1 - eps and bx > 1 - eps)
                      or (ay < eps and by < eps) or (ay > 1 - eps and by > 1 - eps))
-        distances.append(0.0 if on_border else half)
+        if on_border:
+            distances.append(0.0)
+        else:
+            # 依邊的傾斜角度在 half_x（近垂直邊）與 half_y（近水平邊）間平滑插值
+            dx, dy = abs(bx - ax) * w, abs(by - ay) * h
+            length = math.hypot(dx, dy) or 1.0
+            distances.append((dx * half_y + dy * half_x) / length)
     px = [(left + x * w, top + y * h) for x, y in points]
     poly = inset_polygon(px, distances)
     rect = (round(min(p[0] for p in poly)), round(min(p[1] for p in poly)),
@@ -321,15 +337,16 @@ def inner_rect(page):
 
 
 def panel_rect_px(page, box):
-    """格子在整頁上的像素框，已扣掉一半的 gutter（相鄰兩格加起來剛好一個 gutter）。"""
+    """格子在整頁上的像素框，已扣掉一半的 gutter（相鄰兩格加起來剛好一個 gutter；段間距可大於格間距）。"""
     x0, y0, x1, y1 = check_box(box)
     left, top, right, bottom = inner_rect(page)
-    half = page.get("gutter_px", 0) / 2
+    gx, gy = gutter_xy(page)
+    half_x, half_y = gx / 2.0, gy / 2.0
     w, h = right - left, bottom - top
-    px0 = left + x0 * w + (half if x0 > 0 else 0)
-    py0 = top + y0 * h + (half if y0 > 0 else 0)
-    px1 = left + x1 * w - (half if x1 < 1 else 0)
-    py1 = top + y1 * h - (half if y1 < 1 else 0)
+    px0 = left + x0 * w + (half_x if x0 > 0 else 0)
+    py0 = top + y0 * h + (half_y if y0 > 0 else 0)
+    px1 = left + x1 * w - (half_x if x1 < 1 else 0)
+    py1 = top + y1 * h - (half_y if y1 < 1 else 0)
     return (round(px0), round(py0), round(px1), round(py1))
 
 

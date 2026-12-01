@@ -162,6 +162,11 @@
             h("select", { "aria-label": "模板", onchange: (e) => changeTemplate(pi, e.target.value) },
               Object.entries(vocab.templates).map(([k, t]) => h("option", { value: k, selected: k === page.template },
                 `${k}：${t.name}（${t.panels.length} 格${t.source === "project" ? "・專案" : ""}）`))),
+            h("label", { class: "check t2c-small", title: "日漫回憶篇常用：整頁改黑底白框" },
+              h("input", { type: "checkbox", checked: page.bg === "black", onchange: (e) => {
+                if (e.target.checked) page.bg = "black"; else delete page.bg;
+                changed();
+              } }), "回憶黑底"),
             h("span", { class: "grow" }),
             pi === st.board.pages.length - 1 && st.board.pages.length > 1
               ? h("button", { class: "btn btn-sm btn-ghost", type: "button", onclick: () => removeLastPage() }, "刪除這一頁") : null),
@@ -344,6 +349,11 @@
             else panel.effect = { kind: v, center: [0.5, 0.5], clear: 0.32, density: 1.0 };
             changed();
           })),
+          h("label", { class: "check t2c-small", style: "align-self:end;padding-bottom:6px", title: "拿掉黑框並將貼邊外緣延伸至紙邊（出血）" },
+            h("input", { type: "checkbox", checked: panel.border === false, onchange: (e) => {
+              if (e.target.checked) panel.border = false; else delete panel.border;
+              changed();
+            } }), "無框出血（bleed）"),
           h("div", { class: "sb-span" }, field("畫面（英文，不寫角色外觀）", text(panel.scene, (v) => { panel.scene = v; }, { multi: true, rows: 3 })))),
         canvasEl,
         lists,

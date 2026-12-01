@@ -502,6 +502,7 @@ def storyboard_issues(project, n, board, pages_data=None):
         issues += check.check_page_panels(project, page.get("page"), page.get("template"), page.get("panels"), pages_data)
         if page.get("page") in script_pages:
             issues += check.check_against_script(project, page["page"], page.get("panels") or [], script_pages[page["page"]])
+    issues += check.check_pacing(board, pages_data)
     return issues
 
 

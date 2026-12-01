@@ -121,10 +121,10 @@ def crop_box(src_size, size, focus=(0.5, 0.5), zoom=1.0):
         raise ComposeError("格子尺寸不合理：%r" % (size,))
     src_w, src_h = src_size
     scale = max(w / src_w, h / src_h) * float(zoom)      # 原圖 → 格子的縮放倍率
-    crop_w, crop_h = w / scale, h / scale                 # 在原圖上要取的範圍
-    left = min(max(focus[0] * src_w - crop_w / 2.0, 0.0), src_w - crop_w)
-    top = min(max(focus[1] * src_h - crop_h / 2.0, 0.0), src_h - crop_h)
-    return (left, top, left + crop_w, top + crop_h)
+    crop_w, crop_h = min(w / scale, float(src_w)), min(h / scale, float(src_h))
+    left = min(max(focus[0] * src_w - crop_w / 2.0, 0.0), max(0.0, src_w - crop_w))
+    top = min(max(focus[1] * src_h - crop_h / 2.0, 0.0), max(0.0, src_h - crop_h))
+    return (left, top, min(left + crop_w, float(src_w)), min(top + crop_h, float(src_h)))
 
 
 def crop_window(src_size, size, focus=(0.5, 0.5), zoom=1.0):
@@ -182,6 +182,16 @@ def page_panels(project, chapter, page, pages_data, picks):
         try:
             if shapes[slot - 1] is None:
                 rect = layout.panel_rect_px(cfg, box)
+                if panel.get("border") is False:
+                    # 無框出血格（bleed）：貼著頁面內框的外緣延伸至整頁紙邊
+                    pw, ph = layout.page_size(cfg)
+                    x0, y0, x1, y1 = box
+                    rect = (
+                        0 if x0 <= 0 else rect[0],
+                        0 if y0 <= 0 else rect[1],
+                        pw if x1 >= 1 else rect[2],
+                        ph if y1 >= 1 else rect[3],
+                    )
             else:                                        # 斜格（V3）：rect 是扣掉白邊後多邊形的外接矩形
                 poly, rect = layout.panel_poly_px(cfg, box, shapes[slot - 1])
         except layout.LayoutError as error:
@@ -254,7 +264,10 @@ def compose_page(project, chapter, page, pages_data, picks, gray=None, numbers=F
     use_finish = fin["mode"] in ("screentone", "palette") and float(fin.get("blend", 1.0)) > 0.0
     gray = False if use_finish else (auto_gray(project) if gray is None else bool(gray))
     mode, white, black = ("L", 255, 0) if gray else ("RGB", (255, 255, 255), (0, 0, 0))
-    canvas = Image.new(mode, (width, height), white)
+    dark_bg = str(page.get("bg") or "").strip().lower() == "black"
+    bg_color = black if dark_bg else white
+    frame_color = white if dark_bg else black
+    canvas = Image.new(mode, (width, height), bg_color)
     draw = ImageDraw.Draw(canvas)
     frame = int(cfg.get("frame_px", 0))
 
@@ -278,18 +291,19 @@ def compose_page(project, chapter, page, pages_data, picks, gray=None, numbers=F
                             warnings.append("%s：效果線設定無效已略過（%s）" % (where, err))
             except OSError as error:
                 raise ComposeError("%s：讀不了圖 %s（%s）" % (where, source.name, error))
+        draw_frame = frame > 0 and info["panel"].get("border") is not False
         if info.get("poly") is None:
             canvas.paste(tile, (rect[0], rect[1]))
-            if frame > 0:
-                draw.rectangle((rect[0], rect[1], rect[2] - 1, rect[3] - 1), outline=black, width=frame)
+            if draw_frame:
+                draw.rectangle((rect[0], rect[1], rect[2] - 1, rect[3] - 1), outline=frame_color, width=frame)
         else:                                            # 斜格（V3）：矩形的圖用多邊形遮罩貼上，框線是一圈內縮的環
             local = [(x - rect[0], y - rect[1]) for x, y in info["poly"]]
             outer = polygon_mask(size, local)
             canvas.paste(tile, (rect[0], rect[1]), outer)
-            if frame > 0:
+            if draw_frame:
                 inner = polygon_mask(size, layout.inset_polygon(local, [frame] * len(local)))
                 ring = ImageChops.subtract(outer, inner)
-                canvas.paste(Image.new(mode, size, black), (rect[0], rect[1]), ring)
+                canvas.paste(Image.new(mode, size, frame_color), (rect[0], rect[1]), ring)
         if numbers:
             _label(draw, rect, str(slot), 0, max(36, size[1] // 10 if size[1] < 600 else 60))
         if source is None:

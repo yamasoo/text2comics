@@ -214,3 +214,16 @@ details.card[open] > summary { margin-bottom: var(--sp-3); }
   color: var(--accent); background: var(--accent-soft);
   border-color: var(--line-strong); font-weight: 600;
 }
+
+/* ---------- 頁面分頁：右翻雙頁攤開（見開き） ---------- */
+.pg-spread {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  align-items: start;
+}
+.pg-spread-blank { min-height: 40px; }
+@media (max-width: 820px) {
+  .pg-spread { grid-template-columns: 1fr; }
+  .pg-spread-blank { display: none; }
+}

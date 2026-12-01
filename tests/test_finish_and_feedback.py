@@ -289,3 +289,53 @@ def test_manga_effects_focus_and_speed_lines():
 
     with pytest.raises(ValueError):
         effects.normalize_effect("unknown_effect")
+
+
+def test_manga_grammar_gutters_templates_bleed_flashback_and_pacing(tmp_path):
+    from t2c import check, layout
+
+    pages_data = layout.load_pages()
+    gx, gy = layout.gutter_xy(pages_data["page"])
+    assert gy > gx > 0  # 段間距 > 格間距
+    for key in ("3b", "4b", "5b"):
+        assert key in pages_data["templates"]
+
+    # 分鏡節奏健檢
+    monotone_board = {
+        "pages": [
+            {"page": 1, "template": "5a", "panels": [{"slot": i, "shot": "medium"} for i in range(1, 6)]},
+            {"page": 2, "template": "5a", "panels": [{"slot": i, "shot": "medium"} for i in range(1, 6)]},
+            {"page": 3, "template": "4a", "panels": [{"slot": i, "shot": "wide"} for i in range(1, 5)]},
+        ]
+    }
+    warns = check.check_pacing(monotone_board, pages_data)
+    msgs = [w.message for w in warns]
+    assert all(w.level == "warn" for w in warns)
+    assert any("連續" in m and "景別" in m for m in msgs)
+    assert any("高密度版型" in m for m in msgs)
+    assert any("缺少情緒起伏" in m for m in msgs)
+
+    # 回憶黑底頁（bg: black）與無框出血格（border: false）
+    proj = workspace.create_project(tmp_path / "m_demo", title="測試")
+    rdir = compose.renders_dir(proj, 1)
+    rdir.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (200, 200), (160, 160, 160)).save(rdir / "p001_k1_s1.png")
+    Image.new("RGB", (200, 200), (180, 180, 180)).save(rdir / "p001_k2_s1.png")
+
+    # 1) 回憶黑底頁：頁邊為黑、格框為白
+    page_dark = {
+        "page": 1, "template": "2h", "bg": "black",
+        "panels": [{"slot": 1, "id": "p001_k1"}, {"slot": 2, "id": "p001_k2"}],
+    }
+    img_dark, _ = compose.compose_page(proj, 1, page_dark, pages_data, picks={})
+    assert img_dark.getpixel((2, 2)) == (0, 0, 0)
+    r1 = layout.panel_rect_px(pages_data["page"], pages_data["templates"]["2h"]["panels"][0])
+    assert img_dark.getpixel((r1[0] + 1, (r1[1] + r1[3]) // 2)) == (255, 255, 255)
+
+    # 2) 無框出血格：第 1 格貼齊頁頂左右出血至 (2, 2)，呈現圖色 (160, 160, 160)
+    page_bleed = {
+        "page": 1, "template": "2h",
+        "panels": [{"slot": 1, "id": "p001_k1", "border": False}, {"slot": 2, "id": "p001_k2"}],
+    }
+    img_bleed, _ = compose.compose_page(proj, 1, page_bleed, pages_data, picks={})
+    assert img_bleed.getpixel((2, 2)) == (160, 160, 160)
