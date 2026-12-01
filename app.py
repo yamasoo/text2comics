@@ -27,8 +27,8 @@ from t2c import __version__ as T2C_VERSION  # noqa: E402
 from t2c.compile import CompileError, compile_chapter  # noqa: E402
 from t2c.project import Project, ProjectError  # noqa: E402
 
-from server import bible_api, project_api, settings_api, tasks  # noqa: E402
-from server.common import SAMPLE, runner  # noqa: E402
+from server import bible_api, models_api, project_api, settings_api, tasks  # noqa: E402
+from server.common import SAMPLE, model_runner, runner  # noqa: E402
 
 WEB = ROOT / "web"
 FEKIT = ROOT / "vendor" / "fekit"
@@ -37,8 +37,9 @@ app = FastAPI()
 
 # 本機保護（Host、權杖）、錯誤格式、任務端點 /api/jobs…。必須在 app 開始服務前呼叫。
 # 任務排隊、同時只跑一個（server/common.py）：LLM 與 ComfyUI 不會被本工具同時叫起來。
-fe = install(app, app_name="text2comics", jobs=runner)
-for module in (project_api, bible_api, settings_api, tasks):
+# 模型下載（F7）有自己的佇列與任務端點 /api/model_jobs，不擋出圖。
+fe = install(app, app_name="text2comics", jobs={"/api/jobs": runner, "/api/model_jobs": model_runner})
+for module in (project_api, bible_api, settings_api, models_api, tasks):
     app.include_router(module.router)
 
 

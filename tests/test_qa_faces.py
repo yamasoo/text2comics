@@ -301,7 +301,8 @@ def test_letter_page_and_config_are_wired():
     css = (ROOT / "web" / "static" / "app.css").read_text(encoding="utf-8")
     assert ".lt-face-det" in css
     example = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
-    assert example["qa"]["face_model"] == face_detect.DEFAULT_MODEL
+    assert example["qa"]["face_model"] == ""                                   # F7：留空＝模型資料夾裡 face_variant 的位置
+    assert face_detect.settings_of(example, ROOT)["model"] == ROOT / face_detect.DEFAULT_MODEL
     assert "qa" in settings.WRITABLE
     assert "models/" in (ROOT / ".gitignore").read_text(encoding="utf-8")
     core = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "t2c").glob("*.py"))

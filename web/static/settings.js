@@ -2,6 +2,7 @@
 // 存檔會先備份成 config.json.bak 再整份寫回；金鑰只進系統金鑰庫，不寫檔。
 // 出圖 profile（F4）：一組一張卡；沒有 comfy.profiles 的舊設定在畫面上等於一組 moss，
 // 存檔就升級成新格式（comfy.profiles ＋ comfy.default_profile）。
+// 模型分頁（F7）：推薦模型下載（自己的任務佇列 /api/model_jobs，斷點續傳）、刪除、模型資料夾、掃描自訂模型。
 (function () {
   "use strict";
   const { h, PAGES } = FE;
@@ -125,6 +126,13 @@
     let jsonBox = null;              // details 裡的 profiles JSON
     let jsonError = null;
     let jsonDetails = null;
+
+    let models = null;               // GET /api/models（模型分頁；切到那一頁才抓）
+    let modelsError = "";
+    let modelsHost = null;
+    const downloads = {};            // model_id → FE.jobs.watch 的 tracker（下載中）
+    const MODEL_JOBS = "/api/model_jobs";
+    ctx.signal.addEventListener("abort", () => { for (const t of Object.values(downloads)) t.close(); }, { once: true });
 
     const profiles = () => (isDict(draft.comfy.profiles) ? draft.comfy.profiles : (draft.comfy.profiles = {}));
     const profileNames = () => namesOf(profiles());
@@ -621,6 +629,8 @@
         if (window.clearTagCompleteCache) window.clearTagCompleteCache();
         savedNote = "已寫入 " + result.path + "（舊檔備份成 " + (result.backup || result.path + ".bak") + "）。";
         FE.toast("已寫入設定", "ok");
+        models = null;                                    // 模型資料夾可能換了：重抓
+        modelsError = "";
         await refresh();
       } catch (error) {
         if (error.name === "AbortError") throw error;
@@ -653,6 +663,7 @@
       draft.comfy = isDict(draft.comfy) ? draft.comfy : {};
       draft.lettering = isDict(draft.lettering) ? draft.lettering : {};
       draft.tagcomplete = isDict(draft.tagcomplete) ? draft.tagcomplete : {};
+      draft.models = isDict(draft.models) ? draft.models : {};
       upgradeComfy(draft.comfy);
     }
 
@@ -707,6 +718,202 @@
       return h("section", { class: "card stack" },
         h("div", { class: "row" }, h("h2", { class: "card-title grow" }, "環境"), h("button", { class: "btn btn-sm", type: "button", onclick: () => refresh() }, "重新檢查")),
         body);
+    }
+
+
+    /* ── 模型分頁（F7）── */
+
+    const mb = (n) => (n >= 1024 ? (n / 1024).toFixed(1) + " GB" : (Number(n) || 0).toFixed(1) + " MB");
+
+    async function loadModels() {
+      try {
+        models = await FE.api("/api/models", { signal: ctx.signal });
+        modelsError = "";
+      } catch (error) {
+        if (error.name === "AbortError") throw error;
+        modelsError = error.message;
+      }
+      for (const [id, job] of Object.entries((models && models.downloads) || {})) follow(id, job);
+      drawModels();
+    }
+
+    /** 跟著一個下載任務：進度畫在那一列；結束就重抓清單。 */
+    function follow(id, job) {
+      if (downloads[id]) return;
+      downloads[id] = FE.jobs.watch(job, {
+        base: MODEL_JOBS,
+        onupdate: () => drawModels(),
+        onend: (done) => {
+          delete downloads[id];
+          if (done.status === "done") FE.toast((done.result && done.result.text) || "下載完成", "ok");
+          else if (done.status === "stopped") FE.toast("已停止下載（暫存檔保留，再按下載會接著抓）", "warn");
+          else if (done.status === "error") FE.toast(done.error || "下載失敗", "err");
+          if (ctx.active()) loadModels().catch(FE.fail);
+        },
+      });
+    }
+
+    async function startDownload(item) {
+      try {
+        const job = await FE.api("/api/models/download", { body: { model_id: item.id }, signal: ctx.signal });
+        follow(item.id, job);
+        drawModels();
+      } catch (error) {
+        if (error.name === "AbortError") throw error;
+        FE.fail(error);
+      }
+    }
+
+    async function stopDownload(id) {
+      const tracker = downloads[id];
+      if (!tracker) return;
+      try { await tracker.stop(); } catch (error) { FE.fail(error); }
+    }
+
+    async function removeModel(item) {
+      const what = item.exists ? "刪除「" + item.name + "」（" + mb(item.size_mb) + "）？" : "刪除「" + item.name + "」下載一半的暫存檔（" + mb(item.part_mb) + "）？";
+      const extra = item.active ? "\n它是臉框偵測正在用的模型，刪了之後要重新下載才能偵測。" : "";
+      if (!(await FE.confirm(what + extra + "\n檔案會直接刪除，不會進資源回收筒。", { danger: true, ok: "刪除" }))) return;
+      try {
+        models = await FE.api("/api/models/delete", { body: { model_id: item.id }, signal: ctx.signal });
+        FE.toast("已刪除 " + (models.removed || 0) + " 個檔", "ok");
+        drawModels();
+      } catch (error) {
+        if (error.name === "AbortError") throw error;
+        FE.fail(error);
+      }
+    }
+
+    async function useModel(body, label) {
+      try {
+        const result = await FE.api("/api/models/use", { body, signal: ctx.signal });
+        models = result;
+        // 存檔寫進了 config.json 的 qa；草稿也跟著改，按「儲存」時才不會把它蓋回去
+        if (result.face) {
+          draft.qa = isDict(draft.qa) ? draft.qa : {};
+          if (body.model_id) Object.assign(draft.qa, { face_model: "", face_variant: result.face.variant, face_threshold: result.face.threshold });
+          else draft.qa.face_model = result.face.model;
+        }
+        FE.toast(result.message || ("臉框偵測改用 " + label), "ok");
+        drawModels();
+      } catch (error) {
+        if (error.name === "AbortError") throw error;
+        FE.fail(error);
+      }
+    }
+
+    function statusCell(item) {
+      const tracker = downloads[item.id];
+      if (tracker) {
+        const job = tracker.job;
+        const p = job.progress && job.progress.total ? job.progress : null;
+        const bar = h("progress", { class: "t2c-dlbar", max: p ? p.total : 1, value: p ? p.done : 0 });
+        if (!p) bar.removeAttribute("value");                            // 不知道總大小：跑動的進度條
+        return h("div", { class: "stack t2c-tight" },
+          job.status === "queued" ? chip("排隊中", "info") : chip(job.stop_requested ? "停止中…" : "下載中", "info"),
+          bar, h("span", { class: "muted t2c-small" }, job.note || ""));
+      }
+      const chips = [];
+      if (item.exists) chips.push(chip("已下載 " + mb(item.size_mb), "ok"));
+      else if (item.partial) chips.push(chip("下載一半 " + mb(item.part_mb), "warn", "再按「續傳」會從斷點接著抓"));
+      else chips.push(chip("未下載"));
+      if (item.active) chips.push(chip("臉框偵測使用中", "info"));
+      return h("span", { class: "row t2c-tight" }, chips);
+    }
+
+    function actionsCell(item) {
+      const busy = !!downloads[item.id];
+      const btn = (label, onclick, attrs) => h("button", Object.assign({ class: "btn btn-sm", type: "button", onclick }, attrs || {}), label);
+      if (busy) return h("span", { class: "row t2c-tight" }, btn("停止", () => stopDownload(item.id), { title: "暫存檔會留著，下次接著下載" }));
+      return h("span", { class: "row t2c-tight" },
+        item.exists ? null : btn(item.partial ? "續傳" : "下載", () => startDownload(item), { class: "btn btn-sm btn-primary" }),
+        item.exists && item.kind === "face" && !item.active ? btn("設為臉框模型", () => useModel({ model_id: item.id }, item.name)) : null,
+        item.exists || item.partial ? btn("刪除", () => removeModel(item), { class: "btn btn-sm btn-danger" }) : null);
+    }
+
+    function recommendedCard() {
+      const rows = (models.recommended || []).map((item) => h("tr", {},
+        h("td", {}, h("div", {}, h("b", {}, item.name)), h("div", { class: "muted t2c-small" }, item.tag || ""),
+          item.source ? h("div", { class: "muted t2c-small" }, "來源：" + item.source) : null),
+        h("td", {}, item.kind_label || item.kind),
+        h("td", {}, h("div", {}, item.gpu_tier || "－"), h("div", { class: "muted t2c-small" }, item.vram || "")),
+        h("td", { style: "white-space:nowrap" }, mb(item.expected_mb)),
+        h("td", {}, statusCell(item)),
+        h("td", { style: "white-space:nowrap" }, actionsCell(item))));
+      return h("section", { class: "card stack" },
+        h("div", { class: "row" }, h("h2", { class: "card-title grow" }, "推薦模型"),
+          h("button", { class: "btn btn-sm", type: "button", onclick: () => loadModels() }, "重新整理")),
+        h("p", { class: "muted t2c-small" }, "下載在背景進行（自己的佇列，不擋出圖）；先寫成「檔名.part」，停止或斷線後再按一次會從斷點接著抓，抓完、大小對了才換成正式檔名。"),
+        h("div", { class: "table-wrap", style: "overflow-x:auto" }, h("table", { class: "table", style: "table-layout:auto" },
+          h("thead", {}, h("tr", {}, ["模型", "用途", "顯示卡／記憶體", "大小", "狀態", ""].map((t) => h("th", {}, t)))),
+          h("tbody", {}, rows))));
+    }
+
+    function faceCard() {
+      const face = models.face || {};
+      return h("section", { class: "card stack" },
+        h("h2", { class: "card-title" }, "臉框偵測（嵌字避開臉）"),
+        h("div", { class: "row t2c-tight" },
+          face.available ? chip("onnxruntime 已安裝", "ok") : chip("沒有安裝 onnxruntime", "warn", face.hint || ""),
+          face.exists ? chip("模型檔在", "ok") : chip("模型檔不在", "err")),
+        h("p", { class: "t2c-small" }, "目前用：", h("code", {}, face.model || "－"),
+          face.source === "custom" ? h("span", { class: "muted" }, "（qa.face_model 指定的檔案）") : h("span", { class: "muted" }, "（模型資料夾裡的 " + (face.variant || "") + "）")),
+        h("p", { class: "muted t2c-small" }, "門檻 " + (face.threshold != null ? face.threshold : "－") + "。按推薦模型或自訂模型的「設為臉框模型」會直接寫進 config.json 的 qa（不用再按儲存）。"),
+        face.available ? null : h("div", { class: "alert alert-warn" }, (face.hint || "") + "（裝完重啟伺服器）"));
+    }
+
+    function folderCard() {
+      draft.models = isDict(draft.models) ? draft.models : {};
+      const m = draft.models;
+      const extra = h("textarea", { rows: 3, spellcheck: "false", style: "width:min(620px,100%);font-family:monospace",
+        placeholder: "一行一個資料夾，例如 E:\\text_2_visual_novel\\models" });
+      extra.value = (Array.isArray(m.extra_dirs) ? m.extra_dirs : []).join("\n");
+      extra.addEventListener("input", () => { m.extra_dirs = extra.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean); });
+      const dirs = models ? (models.extra_dirs || []) : [];
+      return h("section", { class: "card stack" },
+        h("h2", { class: "card-title" }, "模型資料夾"),
+        h("div", { class: "row t2c-tight" }, h("span", {}, "下載到："),
+          text(m.dir, (v) => { m.dir = v; }, { style: "width:min(520px,100%)", placeholder: (models && models.default_dir) || "models" })),
+        models ? h("p", { class: "t2c-small" }, "現在是 ", h("code", {}, models.models_dir),
+          models.models_dir_exists ? null : h("span", { class: "muted" }, "（還沒建立，第一次下載時建立）")) : null,
+        h("div", { class: "stack t2c-tight" }, h("span", {}, "也掃描這些資料夾（只列出、不下載）："), extra,
+          dirs.length ? h("span", { class: "row t2c-tight" }, dirs.map((d) => chip(d.path, d.exists ? "" : "warn", d.exists ? "" : "資料夾不存在"))) : null),
+        h("p", { class: "muted t2c-small" }, "留空＝工具資料夾裡的 models。可以和 Novel Studio、t2vn 共用一個資料夾，免得同一個模型各下載一份：例如填 E:\\novel-studio\\models（Novel Studio 的模型資料夾固定在那裡），臉框模型會放在它的 anime_face\\ 底下，不會和 Novel Studio 的 .gguf 撞名。改完按右上方「儲存」才生效。"));
+    }
+
+    function customCard() {
+      const list = models.custom || [];
+      const rows = list.map((f) => h("tr", {},
+        h("td", {}, h("div", {}, f.filename), h("div", { class: "muted t2c-small" }, f.rel)),
+        h("td", {}, h("code", { class: "t2c-small" }, f.dir)),
+        h("td", { style: "white-space:nowrap" }, mb(f.size_mb)),
+        h("td", {}, f.partial ? chip("下載一半", "warn") : chip(f.ext.replace(".", ""))),
+        h("td", { style: "white-space:nowrap" }, f.ext === ".onnx" && !f.partial && models.face && models.face.model !== f.path
+          ? h("button", { class: "btn btn-sm", type: "button", title: "只有 YOLOv8 格式的臉框模型能用（deepghs/anime_face_detection 這一類）",
+            onclick: () => useModel({ path: f.path }, f.filename) }, "設為臉框模型")
+          : (models.face && models.face.model === f.path ? chip("臉框偵測使用中", "info") : null))));
+      return h("section", { class: "card stack" },
+        h("h2", { class: "card-title" }, "自訂模型（掃描到的）"),
+        h("p", { class: "muted t2c-small" }, "模型資料夾與上面列的資料夾裡，不在推薦清單的 .onnx、.gguf、.safetensors（往下三層）。.gguf 是給 llama.cpp 用的，這裡只列出來，連線在「AI 與環境」分頁設定。"),
+        list.length
+          ? h("div", { class: "table-wrap", style: "overflow-x:auto" }, h("table", { class: "table", style: "table-layout:auto" },
+            h("thead", {}, h("tr", {}, ["檔案", "資料夾", "大小", "類型", ""].map((t) => h("th", {}, t)))),
+            h("tbody", {}, rows)))
+          : h("p", { class: "muted" }, "沒有掃到其他模型檔。"),
+        models.custom_truncated ? h("p", { class: "t2c-warn t2c-small" }, "檔案太多，只列出前 500 個。") : null);
+    }
+
+    function drawModels() {
+      if (!modelsHost) return;
+      if (modelsError) {
+        modelsHost.replaceChildren(h("div", { class: "alert alert-err" }, "讀不到模型清單：" + modelsError), folderCard());
+        return;
+      }
+      if (!models) {
+        modelsHost.replaceChildren(h("p", { class: "muted" }, "讀取中…"));
+        return;
+      }
+      modelsHost.replaceChildren(recommendedCard(), faceCard(), folderCard(), customCard());
     }
 
     function draw() {
@@ -773,6 +980,7 @@
         ["ai", "AI 與環境"],
         ["comfy", "ComfyUI 出圖"],
         ["general", "嵌字與標籤"],
+        ["models", "模型"],
       ];
       let activeTab = FE.store.get(TAB_KEY, "ai");
       if (!TABS.some(([k]) => k === activeTab)) activeTab = "ai";
@@ -834,11 +1042,16 @@
               : "尚未偵測到標籤 CSV（填入路徑並按上方「儲存」後即可啟用自動補全）。");
           })()));
 
-      const panes = { ai: paneAi, comfy: paneComfy, general: paneGeneral };
+      modelsHost = h("div", { class: "stack" });
+      const paneModels = modelsHost;
+      drawModels();
+
+      const panes = { ai: paneAi, comfy: paneComfy, general: paneGeneral, models: paneModels };
       const tabBtns = {};
       const selectTab = (key) => {
         activeTab = key;
         FE.store.set(TAB_KEY, key);
+        if (key === "models" && !models && !modelsError) loadModels().catch((error) => { if (error.name !== "AbortError") FE.fail(error); });
         for (const [k] of TABS) {
           panes[k].hidden = k !== key;
           panes[k].style.display = k === key ? "" : "none";
@@ -865,7 +1078,8 @@
         tabBar,
         paneAi,
         paneComfy,
-        paneGeneral));
+        paneGeneral,
+        paneModels));
     }
 
     let loaded;

@@ -15,6 +15,8 @@ SAMPLE = ROOT / "examples" / "sample_comic"
 
 # 任務排隊、同時只跑一個：LLM 與 ComfyUI 不會被本工具同時叫起來（docs/05_介面設計.md 第 4 節）。
 runner = JobRunner(queue=True)
+# 模型下載（F7）另外一條佇列：下載幾 GB 的模型時不擋出圖；同時也只跑一個下載（端點 /api/model_jobs/…）。
+model_runner = JobRunner(queue=True)
 
 CORE_ERRORS = (workspace.WorkspaceError, ProjectError, CompileError, compose.ComposeError, bible.BibleError,
                letter.LetterError, RenderError, AdaptError, llm.LLMError, comfy.ComfyError, export.ExportError,

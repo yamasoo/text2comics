@@ -78,6 +78,7 @@ body { margin: 0; background: var(--bg); color: var(--ink);
 <tr><td>模型對不對</td><td>DeepSeek 建議 <code>deepseek-flash</code>（快）與 <code>deepseek-v4-pro</code>（難題）；每個階段可以用不同 provider</td></tr>
 </tbody></table>
 <p>設定改完按最下面的「儲存」，會寫回 <code>config.json</code>（舊檔先備份成 <code>config.json.bak</code>）。按「測試連線」可以確認金鑰與模型名稱對不對。</p>
+<p><strong>選用：臉框偵測模型</strong>（1.22.0）。設定頁的「模型」分頁可以下載嵌字用的動漫臉框偵測模型（約 12–45 MB，CPU 執行，需要 <code>pip install onnxruntime numpy</code>）：背景下載、有進度，停止或斷線後按「續傳」接著抓。模型資料夾可以和其他工具共用，見 <code>docs/03_建置與環境.md</code> 第 10 節。</p>
 <h2>內建範例專案（想先玩再動手）</h2>
 <p>專案裡有一個現成的範例：<strong><code>examples/sample_comic</code></strong>（《屋頂的便當》，一章 5 格，附兩個角色、一個地點）。公開下載的版本還附了<strong>縮小過的範例出圖</strong>，所以打開它就能一路走到「頁面」分頁下載 PDF／CBZ，不需要 GPU 也不用金鑰。</p>
 <p>想從範例開一個能改的專案：左側「新建專案」→ 選資料夾 → 勾「複製範例《屋頂的便當》」與「連同範例的出圖」。</p>

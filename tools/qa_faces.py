@@ -3,7 +3,7 @@
 
 需要：pip install onnxruntime numpy
 用法（在 text2comics 資料夾執行）：
-    python tools/qa_faces.py --download                         # 第一次：下載模型到 config.json 的 qa.face_model
+    python tools/qa_faces.py --download                         # 第一次：下載模型（也可以在設定頁的「模型」分頁下載；中斷了會續傳）
     python tools/qa_faces.py examples/sample_comic 1            # 第 1 章的所有候選圖（偵測過、圖沒換的略過）
     python tools/qa_faces.py examples/sample_comic 1 --picks    # 只做選定的圖（快）
     python tools/qa_faces.py examples/sample_comic 1 --force    # 全部重做
@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from t2c import qa, settings  # noqa: E402
+from t2c import modelhub, qa, settings  # noqa: E402
 from t2c.compose import ComposeError  # noqa: E402
 from t2c.project import Project, ProjectError  # noqa: E402
 from t2c_extra import face_detect  # noqa: E402
@@ -39,12 +39,28 @@ def main(argv=None):
     opts = face_detect.settings_of(cfg, ROOT)
 
     if args.download:
-        try:
-            path, fetched = face_detect.download(opts["variant"], opts["model"])
-        except face_detect.FaceDetectError as error:
-            print("錯誤：%s" % error, file=sys.stderr)
-            return 2
-        print(("已下載 %s" if fetched else "模型已經在 %s") % path)
+        path = opts["model"]
+        if path.is_file():
+            print("模型已經在 %s" % path)
+        else:
+            # F7：走 t2c/modelhub（先寫 .part，中斷了再跑一次會續傳）
+            info = modelhub.by_variant(opts["variant"])
+            url = info["files"][0]["url"] if info else face_detect.MODEL_URL % opts["variant"]
+            min_bytes = info["files"][0].get("min_bytes", 0) if info else 0
+            shown = [-1]
+
+            def progress(done, total):
+                step = int(done * 10 / total) if total else -1
+                if step != shown[0]:
+                    shown[0] = step
+                    print("  %.1f／%.1f MB" % (done / 1048576.0, total / 1048576.0) if total else "  %.1f MB" % (done / 1048576.0))
+
+            try:
+                modelhub.download_file(url, path, min_bytes=min_bytes, on_progress=progress)
+            except modelhub.ModelHubError as error:
+                print("錯誤：%s" % error, file=sys.stderr)
+                return 2
+            print("已下載 %s" % path)
         if not args.project:
             return 0
     if not args.project or not args.chapter:

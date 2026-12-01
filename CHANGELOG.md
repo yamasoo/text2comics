@@ -1,5 +1,19 @@
 # 更新紀錄
 
+## 1.22.0 — 2026-12-01（F7：模型設定與下載，照 Novel Studio 的 llama_hub）
+
+- **設定頁多一個「模型」分頁**（`web/static/settings.js`）：
+  - **推薦模型**：名稱、用途、顯示卡等級與記憶體、大小、狀態（未下載／下載一半 N MB／已下載／臉框偵測使用中）；「下載」「續傳」「停止」「刪除」「設為臉框模型」。下載中那一列有進度條與「x／y MB」。先放兩個臉框偵測模型：deepghs/anime_face_detection 的 **v1.4 s**（44.6 MB，F1 0.95，推薦）與 **v1.4 n**（12.1 MB，F1 0.94），都是 CPU 執行、不佔顯示記憶體。
+  - **臉框偵測（嵌字避開臉）**：現在用哪個檔、onnxruntime 有沒有裝、門檻。
+  - **模型資料夾**：下載到哪（`models.dir`，留空＝工具資料夾的 `models/`）、另外掃描哪些資料夾（`models.extra_dirs`，只列出、不下載）；說明怎麼和 Novel Studio、t2vn 共用。
+  - **自訂模型（掃描到的）**：模型資料夾與掃描資料夾裡不在推薦清單的 `.onnx`／`.gguf`／`.safetensors`（往下三層，最多 500 個；`.part` 標「下載一半」）；`.onnx` 可以「設為臉框模型」。
+- **下載**（`t2c/modelhub.py`，核心，只用標準函式庫）：先寫「檔名.part」，停止或斷線後再按一次用 HTTP `Range` 從斷點接著抓；伺服器不支援續傳（回 200）就從頭來；`.part` 其實已經完整（回 416）就直接換名；抓完檢查大小（不完整保留 `.part`、小於 `min_bytes` 刪掉重來），對了才換成正式檔名。刪除連 `.part` 一起刪，空掉的子資料夾一起清。
+- **下載有自己的任務佇列**（`server/common.model_runner`，端點 `/api/model_jobs/…`）：下載幾 GB 的模型時不會擋住出圖與 LLM；同一個模型不會重複下載（409），下載中不能刪（409）。API：`GET /api/models`、`POST /api/models/download`、`/api/models/delete`、`/api/models/use`（`model_id` 或自訂 `.onnx` 的 `path`，寫進 `config.json` 的 `qa`）。
+- **臉框偵測改用模型資料夾**（`t2c_extra/face_detect.settings_of`）：`qa.face_model` **留空**＝模型資料夾裡 `qa.face_variant` 的位置（v1.4 s 沿用 `anime_face/model.onnx`，其他是 `anime_face/<variant>/model.onnx`）；有填照舊（相對路徑以工具資料夾為準）。門檻沒填時用那個 variant 的模型卡值。舊設定與已經下載的模型不用改。`face_detect.py` 仍然不 import `t2c`（t2vn 的 `sync_t2c` 單獨複製它），規則另寫一份，測試檢查兩邊一致。找不到模型時的提示改成「到設定 → 模型下載」。
+- **設定**：`config.json` 多 `models` 區塊（`dir`、`extra_dirs`，介面可寫）；`config.example.json` 的 `qa.face_model` 改成空字串。`tools/qa_faces.py --download` 也改走 `modelhub`（會續傳、印進度）。
+- **和 Novel Studio、t2vn 共用模型資料夾**：評估與建議見決策 D27（Novel Studio 的資料夾固定在 `E:\novel-studio\models`，所以要共用就把這裡的 `models.dir` 指過去）。這一版不動另外兩個專案。
+- **測試**：`tests/test_modelhub.py`（16 項，用本機的 `http.server` 當假下載站：斷線後續傳且真的送了 `Range`、伺服器不支援續傳、416 完整檔、大小不對、HTTP 錯誤、停止後續傳、推薦清單狀態與刪除、掃描、`face_detect` 規則和推薦清單一致、`models` 設定檢查；API 的下載→設為臉框模型→刪除、停止→續傳、409、錯誤回報、介面接線）。`python -m pytest tests` → **753 passed、3 skipped**（雲端）。另在雲端開伺服器用瀏覽器實際走過：下載 → 停止（顯示「下載一半」）→ 續傳 → 設為臉框模型 → 刪除，沒有 JS 錯誤。
+
 ## 1.21.0 — 2026-12-01（V6b：看圖校對＋候選排序）
 
 - **看圖校對**（`t2c/vision.py`，核心，只用標準函式庫與 Pillow）：每張候選圖量**彩色殘留**（Pillow，RGB 最大減最小 > 32 的像素比例，不需要模型）；有指定看圖模型時再問**人數、多出的字、同一人畫兩次**（走 `t2c/llm.py` 的 OpenAI 相容路徑，文字＋`image_url` 的多段內容；圖縮到長邊 768 px 的 JPEG；`temperature 0`、JSON 模式、Qwen3 關思考）。看圖模型某一張失敗時記下來、繼續下一張，下次重試。

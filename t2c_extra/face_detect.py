@@ -1,19 +1,27 @@
 """動漫臉框偵測（V6a，選用）：deepghs/anime_face_detection 的 YOLOv8 ONNX 模型，CPU 就跑得動。
 
 需要：pip install onnxruntime numpy
-模型：https://huggingface.co/deepghs/anime_face_detection（MIT），例如 face_detect_v1.4_s/model.onnx，
-      放到 config.json 的 qa.face_model 指定的位置（預設 models/anime_face/model.onnx）；
-      `python tools/qa_faces.py --download` 可以代為下載。
+模型：https://huggingface.co/deepghs/anime_face_detection（MIT），例如 face_detect_v1.4_s/model.onnx。
+      F7 起在設定頁「模型」分頁下載到模型資料夾（config.json 的 models.dir，預設 models/）。
+      qa.face_model 留空＝模型資料夾裡 qa.face_variant 的位置（relpath()：v1.4_s 是 anime_face/model.onnx）；
+      有填就照用（相對路徑以工具資料夾為準，和 V6a 一樣）。命令列 `python tools/qa_faces.py --download` 也可以。
+
+本檔不 import t2c（t2vn 的 sync_t2c 把它單獨複製到 vendor/t2c/extra/）：模型資料夾與推薦清單的規則在這裡另寫一份，
+由 tests/test_modelhub.py 檢查和 t2c/modelhub.py 一致。
 
 輸出的框都是比例 [x0, y0, x1, y1]（相對於原圖），由 t2c/qa.py 存進 build/qa/chNNN.json。
 """
+import os
 from pathlib import Path
 
 DEFAULT_MODEL = "models/anime_face/model.onnx"
+DEFAULT_MODELS_DIR = "models"
 DEFAULT_VARIANT = "face_detect_v1.4_s"
 DEFAULT_THRESHOLD = 0.307          # 模型卡上 v1.4_s 的 F1 最佳門檻
 DEFAULT_IOU = 0.7
 MODEL_URL = "https://huggingface.co/deepghs/anime_face_detection/resolve/main/%s/model.onnx"
+# 推薦清單裡的 variant 與它的 F1 最佳門檻（要和 t2c/modelhub.CATALOG 一致）
+THRESHOLDS = {"face_detect_v1.4_s": 0.307, "face_detect_v1.4_n": 0.278}
 
 
 class FaceDetectError(Exception):
@@ -34,16 +42,41 @@ def missing_hint():
     return "臉框偵測是選用功能，需要先安裝：pip install onnxruntime numpy"
 
 
-def settings_of(cfg, root=None):
-    """從 config 讀 qa 區塊：模型路徑（相對路徑以程式資料夾為準）、門檻。"""
-    qa = (cfg or {}).get("qa") or {}
-    model = str(qa.get("face_model") or DEFAULT_MODEL)
-    path = Path(model)
+def relpath(variant=DEFAULT_VARIANT):
+    """variant 在模型資料夾裡的位置：v1.4_s 沿用 V6a 的 anime_face/model.onnx，其他放 anime_face/<variant>/model.onnx。"""
+    return "anime_face/model.onnx" if variant == DEFAULT_VARIANT else "anime_face/%s/model.onnx" % variant
+
+
+def models_dir(cfg, root=None):
+    """模型資料夾：config 的 models.dir（相對路徑以 root＝工具資料夾為準），沒寫就是 root/models。"""
+    block = (cfg or {}).get("models")
+    raw = str((block if isinstance(block, dict) else {}).get("dir") or "").strip() or DEFAULT_MODELS_DIR
+    path = Path(os.path.expandvars(os.path.expanduser(raw)))
     if not path.is_absolute() and root is not None:
         path = Path(root) / path
-    return {"model": path, "threshold": float(qa.get("face_threshold") or DEFAULT_THRESHOLD),
-            "iou": float(qa.get("face_iou") or DEFAULT_IOU),
-            "variant": str(qa.get("face_variant") or DEFAULT_VARIANT)}
+    return path
+
+
+def settings_of(cfg, root=None):
+    """從 config 讀 qa 區塊：模型路徑、門檻。
+
+    qa.face_model 有填：照用（相對路徑以 root＝工具資料夾為準，V6a 的寫法）→ source "custom"。
+    沒填：模型資料夾裡 qa.face_variant 的位置（relpath）→ source "catalog"。
+    門檻沒填時用 THRESHOLDS 裡那個 variant 的值。
+    """
+    qa = (cfg or {}).get("qa") or {}
+    variant = str(qa.get("face_variant") or DEFAULT_VARIANT)
+    model = str(qa.get("face_model") or "").strip()
+    if model:
+        path = Path(os.path.expandvars(os.path.expanduser(model)))
+        if not path.is_absolute() and root is not None:
+            path = Path(root) / path
+        source = "custom"
+    else:
+        path = models_dir(cfg, root) / relpath(variant)
+        source = "catalog"
+    return {"model": path, "threshold": float(qa.get("face_threshold") or THRESHOLDS.get(variant, DEFAULT_THRESHOLD)),
+            "iou": float(qa.get("face_iou") or DEFAULT_IOU), "variant": variant, "source": source}
 
 
 def letterbox(image, size):
@@ -119,7 +152,7 @@ class FaceDetector:
                 raise FaceDetectError(missing_hint())
             path = Path(model_path or DEFAULT_MODEL)
             if not path.is_file():
-                raise FaceDetectError("找不到臉框偵測模型：%s（python tools/qa_faces.py --download 下載，或改 config.json 的 qa.face_model）" % path)
+                raise FaceDetectError("找不到臉框偵測模型：%s（到設定頁的「模型」分頁下載，或改 config.json 的 qa.face_model）" % path)
             import onnxruntime
             try:
                 session = onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
@@ -150,7 +183,9 @@ class FaceDetector:
 
 
 def download(variant=DEFAULT_VARIANT, dest=DEFAULT_MODEL, opener=None):
-    """從 Hugging Face 下載模型到 dest（已存在就不下載）。opener 可換掉（測試用）。"""
+    """從 Hugging Face 下載模型到 dest（已存在就不下載）。opener 可換掉（測試用）。
+
+    沒有續傳；T2C 的設定頁與 tools/qa_faces.py 改用 t2c/modelhub（會續傳）。留著給 t2vn 與舊的呼叫端。"""
     import urllib.request
 
     dest = Path(dest)

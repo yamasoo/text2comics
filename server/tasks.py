@@ -659,7 +659,7 @@ def _face_tools(cfg):
         return None, face_detect.missing_hint()
     opts = face_detect.settings_of(cfg, ROOT)
     if not opts["model"].is_file():
-        return None, "找不到臉框偵測模型：%s（在工具資料夾執行 python tools/qa_faces.py --download）" % opts["model"]
+        return None, "找不到臉框偵測模型：%s（到「設定 → 模型」下載）" % opts["model"]
     return opts, ""
 
 
