@@ -111,10 +111,12 @@ def test_detect_chapter_skips_done_images_and_force_redoes(proj):
     assert qa.qa_path(proj, 1).is_file()
     second = qa.detect_chapter(proj, 1, det, picks_only=True)
     assert second["done"] == 0 and second["skipped"] == 5 and len(det.calls) == 5
+    total = len(qa.chapter_images(proj, 1))                                # 範例的候選張數（本機可能多放了別的出圖）
+    assert total >= 5
     everything = qa.detect_chapter(proj, 1, det)
-    assert everything["done"] == 10 and everything["skipped"] == 5          # 15 張候選，選定的 5 張已做
+    assert everything["done"] == total - 5 and everything["skipped"] == 5   # 選定的 5 張已做
     forced = qa.detect_chapter(proj, 1, det, picks_only=True, force=True)
-    assert forced["done"] == 5 and len(det.calls) == 20
+    assert forced["done"] == 5 and len(det.calls) == total + 5
 
 
 # ---- 嵌字：優先順序 手動 ＞ 偵測 ＞ 推估 -------------------------------------------
@@ -276,7 +278,7 @@ def cfg(monkeypatch, tmp_path):
 def test_status_and_task_explain_why_detection_is_off(proj, cfg):
     root = str(proj.root)
     info = client.get("/api/qa/status", params={"project": root, "chapter": 1}).json()["faces"]
-    assert info["ready"] is False and info["total"] == 15 and info["done"] == 0 and info["reason"]
+    assert info["ready"] is False and info["total"] == len(qa.chapter_images(proj, 1)) and info["done"] == 0 and info["reason"]
     done = wait(post("/api/task/qa_faces", {"project": root, "chapter": 1}).json()["id"])
     assert done["status"] == "error" and (info["reason"] in done["error"])
 
