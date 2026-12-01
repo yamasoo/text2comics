@@ -346,28 +346,34 @@ def test_staggered_and_gentle_slant_templates_have_no_cross_cut():
 
     pages_data = layout.load_pages()
     tpls = pages_data["templates"]
-    assert check._has_cross_cut(tpls["4a"]) is True
-    assert check._has_cross_cut(tpls["6a"]) is True
-    for key in ("4b", "4c", "4e", "4sl", "4sr", "5b", "5c", "6b"):
-        assert key in tpls
-        assert check._has_cross_cut(tpls[key]) is False
+    # 內建所有模板（含小錯位 4a/4ab、6a/6ab 與斜格 4d）皆不可出現十字交錯
+    for key, tpl in tpls.items():
+        assert check._has_cross_cut(tpl) is False, f"{key} should not have a cross-cut"
 
-    # 4 頁中 2 頁用 4a（50% > 20%）會觸發十字切線比率提醒
+    # 若使用者自訂版型出現十字切線且超過 20%，check_pacing 仍會提醒
+    custom_pages = {
+        "page": pages_data["page"],
+        "templates": {
+            **tpls,
+            "cross4": {"name": "自訂十字", "panels": [[0.5, 0, 1, 0.5], [0, 0, 0.5, 0.5], [0.5, 0.5, 1, 1], [0, 0.5, 0.5, 1]]},
+        },
+    }
+    assert check._has_cross_cut(custom_pages["templates"]["cross4"]) is True
     heavy_cross = {"pages": [
-        {"page": 1, "template": "4a", "panels": [{"slot": i, "shot": "medium"} for i in range(1, 5)]},
-        {"page": 2, "template": "4a", "panels": [{"slot": i, "shot": "close"} for i in range(1, 5)]},
+        {"page": 1, "template": "cross4", "panels": [{"slot": i, "shot": "medium"} for i in range(1, 5)]},
+        {"page": 2, "template": "cross4", "panels": [{"slot": i, "shot": "close"} for i in range(1, 5)]},
         {"page": 3, "template": "4c", "panels": [{"slot": i, "shot": "wide"} for i in range(1, 5)]},
         {"page": 4, "template": "4sl", "panels": [{"slot": i, "shot": "medium"} for i in range(1, 5)]},
     ]}
-    warns = check.check_pacing(heavy_cross, pages_data)
+    warns = check.check_pacing(heavy_cross, custom_pages)
     assert any("標準十字切線模板" in w.message for w in warns)
 
-    # 全部用無十字錯位／微斜模板則不會觸發
+    # 全部用內建無十字錯位／微斜模板則不會觸發
     clean_board = {"pages": [
-        {"page": 1, "template": "4c", "panels": [{"slot": i, "shot": "wide"} for i in range(1, 5)]},
-        {"page": 2, "template": "4sl", "panels": [{"slot": i, "shot": "close"} for i in range(1, 5)]},
-        {"page": 3, "template": "4sr", "panels": [{"slot": i, "shot": "medium"} for i in range(1, 5)]},
-        {"page": 4, "template": "6b", "panels": [{"slot": i, "shot": "close"} for i in range(1, 7)]},
+        {"page": 1, "template": "4a", "panels": [{"slot": i, "shot": "wide"} for i in range(1, 5)]},
+        {"page": 2, "template": "4ab", "panels": [{"slot": i, "shot": "close"} for i in range(1, 5)]},
+        {"page": 3, "template": "6a", "panels": [{"slot": i, "shot": "medium"} for i in range(1, 7)]},
+        {"page": 4, "template": "6ab", "panels": [{"slot": i, "shot": "close"} for i in range(1, 7)]},
     ]}
     warns2 = check.check_pacing(clean_board, pages_data)
     assert not any("標準十字切線模板" in w.message for w in warns2)
@@ -377,14 +383,14 @@ def test_no_template_has_equal_50_50_or_33_33_33_splits():
     from t2c import layout
 
     pages_data = layout.load_pages()
-    for key, tpl in pages_data["templates"].items():
+    tpls = pages_data["templates"]
+    for key, tpl in tpls.items():
         shapes = layout.template_shapes(tpl)
-        # 1) 直角格不可有 0.50 切線或 33/33/33 等分
+        # 1) 左右分割（X 軸）不可出現 50% 均分（上中下 Y 軸允許均分）
         for box, shape in zip(tpl["panels"], shapes):
             if shape is None:
-                x0, y0, x1, y1 = box
+                x0, _, x1, _ = box
                 assert abs(x1 - x0 - 0.5) > 1e-3, f"{key} has 50% width: {box}"
-                assert abs(y1 - y0 - 0.5) > 1e-3, f"{key} has 50% height: {box}"
         # 2) 兩格模板不可 50/50 等面積
         if len(tpl["panels"]) == 2:
             areas = [
@@ -393,10 +399,16 @@ def test_no_template_has_equal_50_50_or_33_33_33_splits():
             ]
             assert abs(areas[0] - areas[1]) > 0.02, f"{key} has equal 50/50 areas: {areas}"
 
-    # 3) 47:53 與 53:47 水平非均勻配比需成對存在
+    # 3) 檢查兩組小錯位四格（4a / 4ab）與六格（6a / 6ab）寬度配比
+    assert [round(b[2] - b[0], 2) for b in tpls["4a"]["panels"]] == [0.53, 0.47, 0.47, 0.53]
+    assert [round(b[2] - b[0], 2) for b in tpls["4ab"]["panels"]] == [0.47, 0.53, 0.53, 0.47]
+    assert [round(b[2] - b[0], 2) for b in tpls["6a"]["panels"]] == [0.53, 0.47, 0.47, 0.53, 0.53, 0.47]
+    assert [round(b[2] - b[0], 2) for b in tpls["6ab"]["panels"]] == [0.47, 0.53, 0.53, 0.47, 0.47, 0.53]
+
+    # 4) 47:53 與 53:47 水平非均勻配比需成對存在
     y_splits = {
         round(box[3] - box[1], 2)
-        for tpl in pages_data["templates"].values()
+        for tpl in tpls.values()
         for box in tpl["panels"]
         if box[1] == 0 and box[3] < 1
     }
