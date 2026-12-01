@@ -616,6 +616,7 @@
     async function save() {
       try {
         const result = await FE.api("/api/settings", { body: { settings: draft }, signal: ctx.signal });
+        FE.store.remove("render.profile");
         if (window.clearTagCompleteCache) window.clearTagCompleteCache();
         savedNote = "已寫入 " + result.path + "（舊檔備份成 " + (result.backup || result.path + ".bak") + "）。";
         FE.toast("已寫入設定", "ok");

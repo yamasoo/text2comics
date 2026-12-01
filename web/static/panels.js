@@ -29,9 +29,21 @@
       data = await T2C.get("/api/chapter/panels", { chapter: n, profile: storedProfile || "" }, ctx);
     } catch (error) {
       if (error.name === "AbortError") throw error;
-      body.replaceChildren(h("div", { class: "stack" }, h("div", { class: "alert alert-err" }, error.message),
-        h("p", {}, "先到「分鏡」分頁把分鏡修到能編譯。")));
-      return;
+      if (storedProfile && /找不到出圖 profile/.test(error.message || "")) {
+        FE.store.remove(profileKey);
+        try {
+          data = await T2C.get("/api/chapter/panels", { chapter: n, profile: "" }, ctx);
+        } catch (retryErr) {
+          if (retryErr.name === "AbortError") throw retryErr;
+          error = retryErr;
+        }
+      }
+      if (!data) {
+        const isProfileErr = /找不到出圖 profile|comfy\.default_profile/.test(error.message || "");
+        body.replaceChildren(h("div", { class: "stack" }, h("div", { class: "alert alert-err" }, error.message),
+          h("p", {}, isProfileErr ? "請到「設定」→「出圖」檢查預設 profile 與 comfy.profiles。" : "先到「分鏡」分頁把分鏡修到能編譯。")));
+        return;
+      }
     }
     const storedPreset = FE.store.get(presetKey, "");
     const presetValue = data.presets.includes(storedPreset) ? storedPreset : data.default_preset;
