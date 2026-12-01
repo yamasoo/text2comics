@@ -586,7 +586,11 @@ def normalize_storyboard(doc, n):
             if not clean.get("location"):
                 clean.pop("location", None)
             panels.append({k: clean[k] for k in PANEL_ORDER if k in clean} | {k: v for k, v in clean.items() if k not in PANEL_ORDER})
-        pages.append({"page": page.get("page"), "template": page.get("template"), "panels": panels})
+        entry = {"page": page.get("page"), "template": page.get("template")}
+        if page.get("bg"):
+            entry["bg"] = page["bg"]
+        entry["panels"] = panels
+        pages.append(entry)
     _no_duplicates(pages)
     out = {"version": 1, "chapter": int(n), "title": str(doc.get("title") or "")}
     out["pages"] = pages
