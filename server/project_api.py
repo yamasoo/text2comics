@@ -510,17 +510,21 @@ def panels(project: str = "", chapter_no: int = Query(1, alias="chapter"), profi
     """出圖分頁的資料。profile 指定時，presets／default_preset 換成那一組的（介面臨時換 profile 用），
     project_profile 仍然是這一章的預設（project.yaml 的 comfy_profile → config.json 的 default_profile）。
 
-    每一格多兩個欄位（步驟 2）：explore 是這一格用到、但還沒有卡片的角色 id；stale 是這一格在過期清單裡。"""
+    每一格多兩個欄位（步驟 2）：explore 是這一格用到、但還沒有卡片的角色 id；stale 是這一格在過期清單裡。
+    探索用的格照樣可以選圖（P4，D30）；選圖紀錄 pick 的 explore 是選圖時還沒有卡片的角色。
+    stale_reasons：過期的理由（給格子上的提示用，P4 的「角色○○補上卡片了」也在這裡）。"""
     proj, n = _open(project), chapter(chapter_no)
     with guard():
         data = workspace.panels_status(proj, n)
         jobs = render.chapter_jobs(proj, n)
-        stale_ids = {row["id"] for row in stale.chapter(proj, n, jobs=jobs, profile=project_profile(proj))}
+        stale_rows = {row["id"]: row for row in stale.chapter(proj, n, jobs=jobs, profile=project_profile(proj))}
+        stale_ids = set(stale_rows)
     explore = {job["id"]: list(job.get("explore") or []) for job in jobs}
     unresolved = {job["id"]: list(job.get("unresolved") or []) for job in jobs}
     edited = {job["id"]: sorted(job.get("prompt_edit") or {}) for job in jobs}
     data["panels"] = [dict(row, explore=explore.get(row["id"], []),
                            unresolved=unresolved.get(row["id"], []), stale=row["id"] in stale_ids,
+                           stale_reasons=[r["message"] for r in stale_rows[row["id"]]["reasons"]] if row["id"] in stale_ids else [],
                            prompt_edit=edited.get(row["id"], []))       # 1.23.0：這一格手動改了哪幾項提示詞
                       for row in data["panels"]]
     cfg = config()
@@ -660,15 +664,22 @@ def crop_preview(project: str = "", chapter_no: int = Query(1, alias="chapter"),
 
 @router.get("/api/chapter/pages")
 def pages(project: str = "", chapter_no: int = Query(1, alias="chapter")):
-    """頁面分頁：每頁的模板、格數、已輸出的 PNG。"""
+    """頁面分頁：每頁的模板、格數、已輸出的 PNG。
+    explore（P4）：這一頁用的是沒有卡片的角色的格 [{"id", "slot", "explore", "picked"}]（分鏡編不過就是空的）。"""
     proj, n = _open(project), chapter(chapter_no)
     with guard():
         board = proj.load_storyboard(n)
+    try:
+        explore_rows = stale.explore_panels(proj, n)
+    except t2c_compile.CompileError:
+        explore_rows = []
     out_dir = compose.pages_dir(proj, n)
     rows = []
     for page in board.get("pages") or []:
         png = out_dir / ("p%03d.png" % int(page["page"]))
+        mine = [{k: row[k] for k in ("id", "slot", "explore", "picked")} for row in explore_rows if row["page"] == int(page["page"])]
         rows.append({"page": int(page["page"]), "template": page.get("template"), "panels": len(page.get("panels") or []),
+                     "explore": mine,
                      "png": "pages/%s/%s" % (compose.chapter_name(n), png.name) if png.is_file() else "",
                      "mtime": png.stat().st_mtime if png.is_file() else 0})
     size = layout.page_size(proj.pages()["page"])

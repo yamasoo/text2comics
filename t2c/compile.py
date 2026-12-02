@@ -217,6 +217,7 @@ def compile_panel(project, page, panel, template_box, settings):
         # 探索用（D2）＝待補的具名角色；臨時角色（D9）＝標了 extra 的龍套，可以出圖與選圖；
         # 帳單軌（D1）的指紋。這三件事以前混成一種，微5 把它們分開。
         explore, unresolved, fingerprints = [], [], {}
+        keys = {}              # P4：分鏡寫的 id → 指紋的鍵（卡片 id、"extra:<id>"；探索用是 None），過期清單判斷「補上卡片了」用
         for entry in chars:
             raw = entry.get("id")
             if raw in seen:
@@ -228,6 +229,7 @@ def compile_panel(project, page, panel, template_box, settings):
             box = entry.get("box", [0.25, 0.1, 0.75, 1])
             side = side_of_frame(layout.check_box(box)) if len(chars) >= 2 else None
             if grade == "missing":               # 解析失敗又沒有旗標：照樣算人數，沒有外觀可貼（探索用）
+                keys[raw] = None
                 explore.append(raw)
                 unresolved.append({"id": raw, "suggest": suggests})
                 continue
@@ -236,12 +238,14 @@ def compile_panel(project, page, panel, template_box, settings):
                 caption += [entry["pose"]] if entry.get("pose") else []
                 caption += ["Facial expression: " + entry["expression"]] if entry.get("expression") else []
                 fingerprints["extra:%s" % raw] = {"outfit": "extra", "parts": {"extra": ""}}
+                keys[raw] = "extra:%s" % raw
                 items.append({"label": "character", "caption": " ".join(_sentence(c) for c in caption),
                               "bbox": layout.to_moss_bbox(box, width, height)})
                 subjects.append({"kind": "character", "id": raw, "gender": "other", "box": list(box), "look": [EXTRA_LOOK],
                                  "pose": entry.get("pose") or "", "expression": entry.get("expression") or ""})
                 continue
             card = project.characters[cid]
+            keys[raw] = cid
             outfit_id = entry.get("outfit") or "default"
             fingerprints[cid] = {"outfit": outfit_id, "parts": look.fingerprint(card, shot, outfit_id)}
             items.append({"label": "character", "caption": character_caption(card, entry, side, shot),
@@ -287,6 +291,7 @@ def compile_panel(project, page, panel, template_box, settings):
         "moss_prompt": auto_prompt, "subjects": subjects, "caption": doc_caption, "format": "moss",
         "negative": settings.get("negative", ""), "seeds": seeds,
         "explore": sorted(explore),
+        "cast": keys,
         # 待補的具名角色與「你是不是要對應到 X」的建議（D11 只給建議，不自動套用）
         "unresolved": unresolved,
         # 帳單軌：這一格用了哪幾段、每段的指紋（卡片改了就算得出哪幾格過期）

@@ -141,5 +141,7 @@ def render_jobs(project, chapter, jobs, cfg, preset_name=None, force=False, shou
                 on_event(dict(event, kind="render"))
     finally:
         if written:                                    # 中途停止也記下已經畫好的張數（V1f-3）
+            # P4：蓋掉的是選中的那張，選圖紀錄的「當時沒有卡片」跟著這次的卡片更新
+            workspace.refresh_pick_explore(project, chapter, jobs, written)
             record_version(project, "render %s %d 張（profile %s）" % (compose.chapter_name(chapter), len(written), profile["name"]))
     return written

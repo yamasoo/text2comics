@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from t2c import compose, letter, settings  # noqa: E402
+from t2c import compose, export, letter, settings, workspace  # noqa: E402
 from t2c.compile import CompileError, compile_chapter  # noqa: E402
 from t2c.project import Project, ProjectError  # noqa: E402
 
@@ -51,7 +51,8 @@ def apply_edits(project, chapter, storyboard, picks, pick, focus, zoom):
     for pid, value in pick.items():
         name = "%s_s%d.png" % (pid, int(value)) if value.isdigit() else value
         entry = dict(picks.get(pid) or {})
-        entry["image"] = name
+        if entry.get("image") != name:              # 換圖：記下這時候沒有卡片的角色（P4，和介面的選圖同一套）
+            entry = {"image": name, "explore": workspace.pick_explore(project, chapter, storyboard, pid)}
         picks[pid] = entry
         changed = True
     for pid, value in focus.items():
@@ -122,7 +123,8 @@ def main(argv=None):
     except (ProjectError, CompileError, compose.ComposeError, letter.LetterError) as error:
         print("錯誤：%s" % error, file=sys.stderr)
         return 2
-    for message in warnings:
+    note = export.explore_note(project, args.chapter, [page for page, _ in written])   # P4：探索用的格只提醒
+    for message in warnings + ([note] if note else []):
         print("警告：%s" % message, file=sys.stderr)
     for page, path in written:
         print("第 %d 頁 → %s" % (page, path))

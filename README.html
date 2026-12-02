@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>文字轉漫畫 text2comics</title>
+<title>文字轉漫畫</title>
 <style>
 :root { --ink: #1c1f26; --ink-2: #4b5262; --line: #d8dce3; --bg: #fbfbf9; --paper: #fff; --accent: #8c2f26; --code: #f2f3f5; }
 * { box-sizing: border-box; }
@@ -121,7 +121,7 @@ body { margin: 0; background: var(--bg); color: var(--ink);
 <p>每一格出圖時會記下「用了哪幾段」。之後你改了某個角色的頭部、換了服裝、或換了畫風，視覺聖經首頁就會出現「<strong>有 N 格過期</strong>」，寫出是哪個角色的哪一段改了，並且可以「<strong>只重畫這些格</strong>」。</p>
 <p>重畫會用同一批 seed 覆蓋同一批檔名（所以挑圖紀錄不用重做），舊圖會先備份到專案的 <code>build/render/backup/</code>。</p>
 <h3>探索用：還沒建卡也可以先看</h3>
-<p>角色還沒有卡片時也可以出圖，但那些格會標成「<strong>探索用</strong>」：不能選圖、不進頁面、也不算過期。等卡片補上再正式出圖，才不會分不清哪張能用。</p>
+<p>角色還沒有卡片時也可以出圖、選圖、組進頁面，那些格會標成「<strong>探索用</strong>」（外觀是猜的），輸出頁面時也會提醒。補上卡片之後，這些格會自動列成「過期」（理由寫「角色○○補上卡片了」），到出圖分頁按「只重畫過期的格」就好，不會忘記哪幾張是猜的。</p>
 <h2>整章批次與顯示卡</h2>
 <p>右上角「整章批次」可以一次勾選要跑的階段（切對話 → 規劃 → 劇本 → 分鏡 → 出圖 → 頁面），已經有的檔案會跳過；勾「重做已有的」才會覆蓋前面的階段。出圖永遠只補沒畫過的格。</p>
 <p>用<strong>本機 llama.cpp</strong> 寫文字時，文字跑完、要開始出圖之前，工具會請你關掉 llama-server 釋放 VRAM（也可以選「已關閉，繼續」）。用 DeepSeek 時不會問。任務在右邊的「任務」面板排隊，一次只跑一個。</p>
@@ -159,7 +159,7 @@ body { margin: 0; background: var(--bg); color: var(--ink);
 <tr><td>改了網頁但畫面沒變</td><td>靜態檔會被瀏覽器快取，按 <code>Ctrl+F5</code> 重新整理</td></tr>
 <tr><td>角色長得不像</td><td>回去改卡片的分段（頭部最能影響長相）、重出定裝圖，再看「過期格」重畫哪幾格</td></tr>
 <tr><td>某格的角色被畫成別人</td><td>分鏡的框決定位置，角色 id 決定外觀；確認那一格的 <code>characters</code> 與框，重新出圖</td></tr>
-<tr><td>畫面出現「探索用」</td><td>那一格的角色還沒有卡片。先建卡，再重畫那一格</td></tr>
+<tr><td>畫面出現「探索用」</td><td>那一格的角色還沒有卡片，外觀是猜的。可以先選圖看效果；建卡之後那一格會列成過期，再重畫</td></tr>
 </tbody></table>
 <h2>想更了解</h2>
 <ul>

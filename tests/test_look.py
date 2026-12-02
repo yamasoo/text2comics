@@ -97,8 +97,8 @@ def test_style_change_makes_every_panel_stale(proj):
     assert any(r["source"] == "style" and "畫風" in r["message"] for r in reasons)
 
 
-def test_explore_panel_is_skipped_by_stale(proj):
-    """探索用（缺卡）不列入過期清單：沒有指紋可比，也沒有東西能重畫成定案。"""
+def test_explore_panel_is_not_stale_when_nothing_changed(proj):
+    """探索用（缺卡）的格照樣比對（D30）；什麼都沒改就不會過期。補上卡片後的情形見 tests/test_p4_explore_pick.py。"""
     board = proj.load_storyboard(1)
     panel = next(p for p in board["pages"][0]["panels"] if p["id"] == "p001_k4")
     panel["characters"].append({"id": "nobody", "box": [0.55, 0.1, 0.9, 0.95]})

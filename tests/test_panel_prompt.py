@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import app as app_module  # noqa: E402
-from t2c import adapt, comfy, compile as t2c_compile, render, stale  # noqa: E402
+from t2c import adapt, comfy, compile as t2c_compile, render, settings, stale  # noqa: E402
 from t2c.compile import CompileError, compile_chapter, save_job  # noqa: E402
 from t2c.project import Project  # noqa: E402
 
@@ -159,11 +159,24 @@ def post(path, body):
     return client.post(path, json=body, headers={"X-FE-Token": token()})
 
 
-def test_api_reads_and_saves_panel_prompts(proj):
+# 這組 API 測試看的是 MOSS 的 JSON：固定成 MOSS 的設定，不要吃到使用者 config.json 的 default_profile（P4 修：
+# 使用者的預設是 anima 時，P3 之後 API 回的是 Anima 的標籤＋句子，json.loads 會失敗）。
+MOSS_CFG = {"comfy": {"url": "http://127.0.0.1:1", "default_profile": "moss",
+                      "profiles": {"moss": {"kind": "moss", "models": {"unet": "m.safetensors"},
+                                            "presets": {"final": {"steps": 25}}, "default_preset": "final"}}}}
+
+
+@pytest.fixture
+def moss_cfg(monkeypatch):
+    monkeypatch.setattr(settings, "load", lambda path=None, root=None: dict(MOSS_CFG, _path="test"))
+    return MOSS_CFG
+
+
+def test_api_reads_and_saves_panel_prompts(proj, moss_cfg):
     base = {"project": str(proj.root), "chapter": 1, "panel": "p001_k1"}
     info = client.get("/api/chapter/panel_prompt", params=base).json()
     assert info["positive"] == info["auto_positive"] and info["edit"] == {"add": "", "negative_add": "", "replace": "", "negative_replace": ""}
-    assert info["seeds"] and info["width"] > 0 and info["kind"] in ("moss", "anima")
+    assert info["seeds"] and info["width"] > 0 and info["kind"] == "moss"
 
     saved = post("/api/chapter/panel_prompt", dict(base, edit={"add": "rain", "negative_add": "blurry"})).json()
     assert json.loads(saved["positive"])["summary"]["caption"].endswith("Rain.")

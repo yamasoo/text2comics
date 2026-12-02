@@ -10,7 +10,8 @@
   const THUMB = 220;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const r3 = (v) => Math.round(v * 1000) / 1000;
-  // 探索用：這一格有角色還沒有卡片，後端照「猜的」外觀出圖，這一格不進 picks（見 docs/07_微調簡報 步驟 2）。
+  // 探索用：這一格有角色還沒有卡片，後端照「猜的」外觀出圖。P4（D30）起照樣可以選圖、進頁面，只標示；
+  // 選圖紀錄記下當時沒有卡片的角色（pick.explore），補上卡片後這一格列成過期（stale_reasons 會寫理由）。
   const exploreOf = (p) => (Array.isArray(p.explore) ? p.explore : []);
   // 看圖校對（V6b）：分數 ≥80 綠、50–79 黃、<50 紅；沒校對過是 null。
   const scoreOf = (c) => (c && c.qa && typeof c.qa.score === "number" ? c.qa.score : null);
@@ -109,7 +110,7 @@
     };
     const rendered = data.panels.filter((p) => p.candidates.length).length;
     const picked = data.panels.filter((p) => p.pick).length;
-    const unpicked = data.panels.filter((p) => p.candidates.length && !p.pick && !exploreOf(p).length);
+    const unpicked = data.panels.filter((p) => p.candidates.length && !p.pick);
     const anyScore = data.panels.some((p) => p.candidates.some((c) => scoreOf(c) !== null));
     const sortKey = "render.qasort";
     let sortByScore = FE.store.get(sortKey, true) !== false;
@@ -232,7 +233,7 @@
       filterBar.replaceChildren(
         ...FILTERS.filter(([value]) => !value || counts[value]).map(([value, label]) => h("button", {
           class: ["btn btn-sm", filter === value ? "btn-primary" : "btn-ghost"], type: "button",
-          title: value === "stale" ? "過期＝卡片的外觀改了、這一格要重畫" : value === "explore" ? "探索用＝有角色還沒有卡片，不進 picks"
+          title: value === "stale" ? "過期＝卡片的外觀改了、這一格要重畫" : value === "explore" ? "探索用＝有角色還沒有卡片：可以選圖，外觀是猜的，補上卡片後會列成過期"
             : value === "flagged" ? "看圖校對：選定（或組版會暫用）的那張有問題" : "",
           onclick: () => { filter = value; FE.store.set(filterKey, filter); draw(); },
         }, value ? `${label}（${counts[value]}）` : label)),
@@ -367,13 +368,13 @@
     function panelCard(p) {
       const chosen = p.pick && p.pick.image;
       const explore = exploreOf(p);
-      const locked = explore.length > 0;          // 探索用不進 picks：這一格的角色還沒有卡片
+      const exploring = explore.length > 0;       // 探索用：可以選圖（P4），只標示
       const order = sortByScore ? ranked(p.candidates) : p.candidates;
       const thumbs = order.map((c) => h("figure", { class: ["pn-cand", c.file === chosen && "pn-picked"] },
-        h("button", { class: "pn-thumb", type: "button", disabled: locked,
-          title: locked ? "探索用：這一格不能選圖（先把這幾張卡片做出來，再重畫這一格）"
-            : `選這張（seed ${c.seed}${c.preset ? "，" + c.preset : ""}${c.profile ? "，profile " + c.profile : ""}）`,
-          onclick: locked ? null : () => choose(p, c.file) },
+        h("button", { class: "pn-thumb", type: "button",
+          title: `選這張（seed ${c.seed}${c.preset ? "，" + c.preset : ""}${c.profile ? "，profile " + c.profile : ""}）`
+            + (exploring ? `\n探索用：${explore.join("、")} 還沒有卡片，外觀是猜的；補上卡片後這一格會列成過期` : ""),
+          onclick: () => choose(p, c.file) },
           h("img", { src: T2C.img(`${data.renders}/${c.file}`, THUMB), alt: c.file, loading: "lazy" })),
         qaLine(c),
         h("figcaption", { class: "row t2c-tight" },
@@ -397,14 +398,15 @@
       return h("article", { class: ["card card-flat stack t2c-tight pn-card", !p.candidates.length && "pn-empty"] },
         h("div", { class: "row" }, h("b", {}, `第 ${p.page} 頁第 ${p.slot} 格`), h("code", { class: "t2c-small" }, p.id),
           h("span", { class: "muted t2c-small grow" }, `${p.gen_size[0]}×${p.gen_size[1]}`),
-          p.stale ? T2C.chip("過期：要重畫", "warn") : null,
+          p.stale ? h("span", { class: "chip chip-warn", title: (p.stale_reasons || []).join("\n") }, "過期：要重畫") : null,
           p.pick ? h("button", { class: "btn btn-sm", type: "button", onclick: () => cropDialog(p) }, `裁切${p.pick.zoom > 1 || p.pick.focus[0] !== 0.5 || p.pick.focus[1] !== 0.5 ? "（已調）" : ""}`) : null),
-        locked ? h("div", { class: "row t2c-tight" }, explore.map((cid) => T2C.chip(`探索用：還沒有 ${cid} 的卡片`, "warn"))) : null,
-        locked ? h("ul", { class: "t2c-small muted" }, (p.unresolved || []).map((row) => h("li", {},
+        exploring ? h("div", { class: "row t2c-tight" }, explore.map((cid) => T2C.chip(`探索用：還沒有 ${cid} 的卡片`, "warn"))) : null,
+        exploring ? h("ul", { class: "t2c-small muted" }, (p.unresolved || []).map((row) => h("li", {},
           `「${row.id}」還沒有卡片`,
           row.suggest && row.suggest.length ? `：你是不是要對應到${row.suggest.map((x) => `「${x}」`).join(" 或 ")}？` : ""))) : null,
-        locked ? h("p", { class: "t2c-small muted" }, "探索用不進 picks（選圖先停用）：到「分鏡」分頁把角色對應到既有卡片、標為臨時角色，或從那一格移除，再回來重畫。") : null,
-        locked ? h("a", { class: "btn btn-sm", href: FE.hash("chapter", n, { tab: "storyboard" }) }, "到分鏡頁修角色 →") : null,
+        exploring ? h("p", { class: "t2c-small muted" }, "探索用：這幾個角色的外觀是猜的。可以先選圖、進頁面；補上卡片（或到「分鏡」分頁對應到既有卡片、標為臨時角色）之後，這一格會自動列成過期，再重畫。") : null,
+        exploring ? h("a", { class: "btn btn-sm", href: FE.hash("chapter", n, { tab: "storyboard" }) }, "到分鏡頁修角色 →") : null,
+        p.stale && (p.stale_reasons || []).length ? h("ul", { class: "t2c-small muted" }, p.stale_reasons.map((t) => h("li", {}, t))) : null,
         h("p", { class: "t2c-small pn-scene" }, p.scene),
         p.lines.length ? h("p", { class: "t2c-small muted" }, p.lines.map((t) => `「${t.replace(/\n/g, "")}」`).join("")) : null,
         p.candidates.length ? h("div", { class: "pn-cands" }, thumbs) : h("div", { class: "empty" }, "還沒有出圖"),

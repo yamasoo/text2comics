@@ -1,5 +1,15 @@
 # 更新紀錄
 
+## 1.25.0 — 2026-12-02（P4：沒有卡片的角色也能選圖）
+
+- **探索用的格可以選圖、進頁面**（決策 D30，取代 D2 的「不進 picks」）：出圖分頁不再停用縮圖，改成標「探索用：還沒有 ○○ 的卡片」並說明「外觀是猜的，補上卡片後會列成過期」；頁面分頁每頁標「探索用：第 N 格 ○○ 還沒有卡片」（`GET /api/chapter/pages` 每頁多 `explore`）。
+- **選圖紀錄記下當時沒有卡片**：`picks/chNNN.json` 每格多選填的 `explore`（角色 id 清單；沒有缺卡就不寫，舊的 picks 不用改）。換圖時記「現在還是探索用的」＋「這一格出圖時指紋檔記的探索用角色」；只調裁切保留；重畫蓋掉選中的那張時更新成這次的狀態（`workspace.pick_explore`、`refresh_pick_explore`）。`tools/pages.py --pick` 同一套。
+- **補上卡片後自動過期**：`stale.chapter` 把指紋檔與選圖紀錄的 `explore` 合起來，現在補上卡片、標成臨時角色、對應到卡片或從這一格拿掉，就列成過期，理由「角色「○○」補上卡片了（當初是探索用，外觀是猜的）」；不再重複列「新增到這一格」「分鏡或台詞改了」。探索用的格也照樣比對其他指紋（以前整格跳過）；出圖時有卡、後來卡片不見，理由寫「卡片不見了」。`compile` 的 job 多 `cast`（分鏡 id → 指紋的鍵）。補記指紋（`stale.backfill`）也補探索用的格。`GET /api/chapter/panels` 每格多 `stale_reasons`，出圖分頁列在「過期」標示下面。
+- **輸出時提醒、不阻擋**：輸出頁面的任務、`tools/pages.py`、下載 PDF／CBZ（`export.chapter_pages` 的警告）都提醒「有 N 格用的是沒有卡片的角色（○○；第 1 頁第 3 格）：外觀是猜的，補上卡片後這幾格會列成過期」（`stale.explore_panels`、`explore_warning`、`export.explore_note`）。
+- **順手修**：`tests/test_panel_prompt.py::test_api_reads_and_saves_panel_prompts` 沒固定設定，`config.json` 的預設 profile 是 anima 時會失敗（P3 之後 API 回 Anima 格式）；改成 monkeypatch 成 MOSS 的設定。
+- **測試**：`tests/test_p4_explore_pick.py`（18 項：job 的 `cast`、picks 的 `explore` 驗證、探索用的格能選圖並記錄、只調裁切保留、選缺卡時畫的舊圖也記、沒改就不過期、補卡過期且不重複列理由、只有選圖紀錄也會過期、標臨時角色與移出、探索用的格照樣比對畫風、卡片不見、重畫蓋掉選中的那張後過期消失、補記指紋、輸出提醒與只看某幾頁、下載照樣成功、組版照樣成功、API、介面接線）。`tests/test_look.py` 的探索用測試改名與說明。`python -m pytest tests` → **823 passed、3 skipped**（雲端，用預設 anima 的 `config.json`）。瀏覽器（Playwright＋Chrome，真的 `run.py`）：缺卡的格選圖 → 輸出頁面（標示＋提醒）→ 補卡 → 列成過期，沒有 JS 錯誤（`docs/qa/P4.md`）。
+- **要同步 t2vn**：`t2c/compile.py`、`compose.py`、`stale.py`、`workspace.py`、`render.py`、`export.py`、`check.py` 是核心，提交後跑 `tools/sync_t2c.py`。t2vn 的出圖分頁要拿掉探索用的選圖鎖（backlog 最後第二列）。
+
 ## 1.24.0 — 2026-12-02（P3：Anima 專用的提示詞格式）
 
 - **Anima 不再收 MOSS 的 JSON**：出圖 profile 是 Anima 時，送出的正向提示詞改成「標籤＋自然語言」（`t2c/promptfmt.py`，核心，只用標準函式庫）：

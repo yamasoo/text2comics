@@ -10,7 +10,7 @@ from fastapi import APIRouter, Body
 
 from fekit import ApiError, JobError, JobStopped
 
-from t2c import adapt, bible, comfy, compose, gpu, layout, letter, llm, qa, render, reverse, stale, vision, workspace
+from t2c import adapt, bible, comfy, compose, export, gpu, layout, letter, llm, qa, render, reverse, stale, vision, workspace
 from t2c.compile import CompileError
 from t2c.project import ProjectError
 
@@ -457,6 +457,10 @@ def run_pages(job, proj, n, cfg, page=None):
         for _, path in written:
             job.say("第 %d 頁 → %s" % (no, path))
         job.set(progress=(i, len(numbers)))
+    note = export.explore_note(proj, n, numbers)       # P4：探索用的格照樣輸出，只提醒（D30）
+    if note:
+        job.say("提醒：%s" % note, "warn")
+        warnings.append(note)
     return len(numbers), warnings
 
 
