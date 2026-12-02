@@ -7,7 +7,7 @@
   const { h, svg, PAGES } = FE;
 
   const MOOD = { quiet: "日常對話", reveal: "登場揭示", suspense: "懸念", climax: "高潮爆發", action: "動作衝突（斜格）", montage: "快速蒙太奇", any: "通用" };
-  const TURN = { before: "翻頁前（偶數頁）", after: "翻頁後（奇數頁）" };
+  const TURN = { before: "翻頁前（奇數頁・左頁）", after: "翻頁後（偶數頁・右頁）" };
   const DRAFT_KEY = "layouts.draft";
   const TAB_KEY = "layouts.tab";
 
