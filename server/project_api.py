@@ -1,4 +1,5 @@
 """專案與章節：總覽、新建、環境檢查、原著／規劃／劇本／分鏡的讀寫、圖片、選圖。"""
+import json
 import threading
 from collections import OrderedDict
 from io import BytesIO
@@ -10,9 +11,9 @@ from PIL import Image
 
 from fekit import ApiError
 
-from t2c import comfy, compose, export, finish, gpu, importer, layout, llm, render, stale, styles, vision, workspace
+from t2c import comfy, compile as t2c_compile, compose, export, finish, gpu, importer, layout, llm, render, stale, styles, vision, workspace
 
-from .common import SAMPLE, body_project, chapter, config, guard
+from .common import SAMPLE, body_project, chapter, config, guard, project_profile
 from .common import project as open_project
 
 router = APIRouter()
@@ -514,11 +515,13 @@ def panels(project: str = "", chapter_no: int = Query(1, alias="chapter"), profi
     with guard():
         data = workspace.panels_status(proj, n)
         jobs = render.chapter_jobs(proj, n)
-        stale_ids = {row["id"] for row in stale.chapter(proj, n, jobs=jobs)}
+        stale_ids = {row["id"] for row in stale.chapter(proj, n, jobs=jobs, profile=project_profile(proj))}
     explore = {job["id"]: list(job.get("explore") or []) for job in jobs}
     unresolved = {job["id"]: list(job.get("unresolved") or []) for job in jobs}
+    edited = {job["id"]: sorted(job.get("prompt_edit") or {}) for job in jobs}
     data["panels"] = [dict(row, explore=explore.get(row["id"], []),
-                           unresolved=unresolved.get(row["id"], []), stale=row["id"] in stale_ids)
+                           unresolved=unresolved.get(row["id"], []), stale=row["id"] in stale_ids,
+                           prompt_edit=edited.get(row["id"], []))       # 1.23.0：這一格手動改了哪幾項提示詞
                       for row in data["panels"]]
     cfg = config()
     vision.attach_scores(proj, n, data, cfg)               # V6b：每個候選帶 qa（沒校對過是 null）
@@ -539,6 +542,83 @@ def panels(project: str = "", chapter_no: int = Query(1, alias="chapter"), profi
     data["profile_info"] = _profile_info(cfg)
     data["renders"] = "renders/%s" % compose.chapter_name(n)
     return data
+
+
+# ---- 這一格的提示詞（1.23.0）：出圖分頁看得到、改得了送給 ComfyUI 的正向／負向提示詞 ----------------
+
+def _viewed_profile(cfg, proj, profile):
+    if str(profile or "").strip():
+        try:
+            return comfy.resolve_profile(cfg, name=profile)
+        except comfy.ComfyError as error:
+            raise ApiError(400, str(error), "bad_profile")
+    return _project_profile(cfg, proj)
+
+
+def _prompt_payload(proj, n, panel_id, profile=""):
+    with guard():
+        jobs = render.chapter_jobs(proj, n, panel=panel_id)
+    job = jobs[0]
+    viewed = _viewed_profile(config(), proj, profile)
+    t2c_compile.apply_format(job, viewed)              # P3：顯示的就是這個 profile 實際會收到的格式
+    edit = dict(job.get("prompt_edit") or {})
+    warnings = []
+    if edit.get("replace") and job["format"] == "moss":
+        try:
+            json.loads(edit["replace"])
+        except ValueError:
+            warnings.append("MOSS-Image 吃的是 JSON（summary、items）；整段取代的內容不是 JSON，模型可能讀不懂角色框")
+    if edit.get("replace"):
+        warnings.append("整段取代後，這一格不會跟著視覺聖經、分鏡的修改而變；要恢復自動產生，清掉「整段取代」")
+    return {
+        "panel": job["id"], "page": job["page"], "slot": job["slot"],
+        "profile": viewed["name"], "kind": viewed["kind"], "format": job["format"],
+        "positive": job["prompt"], "negative": t2c_compile.final_negative(job, viewed),
+        "auto_positive": job["auto_prompt"], "auto_negative": t2c_compile.final_negative(dict(job, prompt_edit={}), viewed),
+        "edit": {key: edit.get(key, "") for key in t2c_compile.PROMPT_EDIT_KEYS},
+        "width": job["width"], "height": job["height"], "seeds": job["seeds"], "warnings": warnings,
+    }
+
+
+@router.get("/api/chapter/panel_prompt")
+def panel_prompt(project: str = "", chapter_no: int = Query(1, alias="chapter"), panel: str = "", profile: str = ""):
+    """這一格實際會送出的正向／負向提示詞（依 profile），以及自動產生的版本與手動改的內容。"""
+    proj, n = _open(project), chapter(chapter_no)
+    if not str(panel or "").strip():
+        raise ApiError(400, "要指定格（panel）", "bad_request")
+    return _prompt_payload(proj, n, str(panel).strip(), profile)
+
+
+@router.post("/api/chapter/panel_prompt")
+def panel_prompt_save(body: dict = Body(...)):
+    """存這一格的提示詞修改（寫進分鏡那一格的 prompt 欄位；全部清空就拿掉欄位）。存完回傳新的提示詞。"""
+    proj, n = body_project(body), chapter(body.get("chapter"))
+    panel_id = str(body.get("panel") or "").strip()
+    edit = body.get("edit")
+    if not panel_id:
+        raise ApiError(400, "要指定格（panel）", "bad_request")
+    if not isinstance(edit, dict):
+        raise ApiError(400, "edit 要是物件（add、negative_add、replace、negative_replace）", "bad_request")
+    try:
+        clean = t2c_compile.prompt_edit({"prompt": edit})
+    except KeyError as error:
+        raise ApiError(400, error.args[0], "bad_prompt")
+    with guard("save_failed"):
+        board = proj.load_storyboard(n)
+        target = None
+        for page in board.get("pages") or []:
+            for item in page.get("panels") or []:
+                pid = item.get("id") or "p%03d_k%s" % (int(page.get("page") or 0), item.get("slot"))
+                if pid == panel_id:
+                    target = item
+        if target is None:
+            raise ApiError(404, "分鏡裡沒有格「%s」" % panel_id, "no_panel")
+        if clean:
+            target["prompt"] = clean
+        else:
+            target.pop("prompt", None)
+        workspace.save_storyboard(proj, n, board)
+    return _prompt_payload(proj, n, panel_id, str(body.get("profile") or ""))
 
 
 @router.post("/api/chapter/pick")

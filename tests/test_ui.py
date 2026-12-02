@@ -744,12 +744,15 @@ def test_static_storyboard_page_nav_prev_next_then_select():
 
 
 def test_static_render_tab_follows_t2vn_layout():
-    """出圖分頁照 t2vn：頁碼按鈕、篩選按鈕、補這一格／加畫一張／補這一頁；profile、預設、候選張數出圖與補圖共用。"""
+    """出圖分頁照 t2vn：頁碼按鈕、篩選按鈕；1.23.0 起按鈕只剩「畫到 N 張」與「再加 N 張」兩種（原本的補／加畫）；
+    profile、預設、候選張數整章、這一頁、這一格共用。"""
     panels = static_text("panels.js")
-    for literal in ("出圖（ComfyUI）", "未選圖先選", "第 1 張", "最高分", "補這一格", "加畫一張", "補這一頁", "全頁多出",
-                    "各加畫", "候選張數（留空＝專案設定）", "出圖設定（整章出圖、補這一頁、補這一格都用這一組）",
+    for literal in ("整章出圖（每格畫到候選張數）", "未選圖先選", "第 1 張", "最高分", "畫到 ${target()} 張", "再加 1 張", "頁每格再加",
+                    "候選張數（留空＝專案設定）", "出圖設定（整章、這一頁、這一格出圖都用這一組）",
                     "只看未選圖", "只看缺圖（0 候選）", "下一步：嵌字 →", "頁面與輸出"):
         assert literal in panels, literal
+    for old in ("補這一格", "加畫一張", "補這一頁", "全頁多出", "各加畫"):
+        assert old not in panels, old
     render = between(panels, "const render = (body2) => {", "};")
     assert "preset: preset.value" in render and "profile: profile.value" in render
     assert "payload.candidates = candValue()" in render and "!payload.more" in render

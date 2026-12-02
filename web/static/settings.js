@@ -291,6 +291,27 @@
         drawCards();
       });
 
+      // P3：提示詞格式（auto＝跟著 kind）與 Anima 的前綴標籤；預設值由 /api/settings 的 prompt_formats 給
+      const pf = (data && data.prompt_formats) || { choices: ["auto", "moss", "anima"], anima_tags: "", anima_negative: "" };
+      const formatOf = () => {
+        const choice = String(entry.prompt_format || "auto");
+        return choice === "auto" ? kindText() : choice;
+      };
+      const FORMAT_TEXT = { auto: "auto（跟著 kind）", moss: "moss（MOSS 的 JSON）", anima: "anima（標籤＋自然語言）" };
+      const promptFormat = h("select", { "aria-label": "提示詞格式", style: "width:auto" },
+        pf.choices.map((k) => h("option", { value: k, selected: String(entry.prompt_format || "auto") === k }, FORMAT_TEXT[k] || k)));
+      promptFormat.addEventListener("change", () => {
+        if (promptFormat.value === "auto") delete entry.prompt_format; else entry.prompt_format = promptFormat.value;
+        syncJson();
+        drawCards();
+      });
+      const animaTags = (() => {
+        const el = text(entry.anima_tags, (v) => { setStr(entry, "anima_tags", v); syncJson(); },
+          { style: "width:min(620px,100%)", placeholder: "（留空＝" + pf.anima_tags + "）", "aria-label": "Anima 前綴標籤" });
+        if (window.attachTagComplete) window.attachTagComplete(el);
+        return el;
+      })();
+
       const workflow = text(entry.workflow, (v) => { setStr(entry, "workflow", v); syncJson(); },
         { placeholder: "（留空＝內建）", style: "width:min(340px,100%)" });
 
@@ -404,10 +425,16 @@
         h("div", { class: "row t2c-tight" }, h("span", {}, "negative："),
           (() => {
             const el = text(entry.negative, (v) => { setStr(entry, "negative", v); syncJson(); },
-              { style: "width:min(520px,100%)", placeholder: "（留空＝不送負向提示詞）" });
+              { style: "width:min(520px,100%)", placeholder: formatOf() === "anima" ? "（留空＝" + pf.anima_negative + "）" : "（留空＝不送負向提示詞）" });
             if (window.attachTagComplete) window.attachTagComplete(el);
             return el;
           })()),
+        h("div", { class: "row t2c-tight" }, h("span", { style: "white-space:nowrap" }, "提示詞格式："), promptFormat,
+          h("span", { class: "muted t2c-small" }, formatOf() === "anima"
+            ? "送出的是 Anima 的「標籤＋句子」：前綴標籤、人數、整格描述，每個角色一段「Left side of the image: 1girl, 外觀…」"
+            : "送出的是 MOSS-Image 的 JSON（summary＋items，角色框是像素座標）")),
+        formatOf() === "anima" ? h("div", { class: "row t2c-tight" }, h("span", { style: "white-space:nowrap" }, "Anima 前綴標籤："), animaTags,
+          h("span", { class: "muted t2c-small" }, "品質、安全、畫風標籤；畫師寫 @名字。改了之後，這一組畫過的圖會列成過期。")) : null,
         h("div", { class: "row t2c-tight" }, h("span", {}, "預設 preset："), defaultPreset,
           h("span", { class: "muted t2c-small" }, "presets 是這一組自己的，別組的同名 preset 互不影響。")),
         h("div", { class: "table-wrap", style: "overflow-x:auto" }, h("table", { class: "table", style: "table-layout:auto" },

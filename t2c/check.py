@@ -43,7 +43,7 @@ READABLE_TEXT = [
     re.compile(r"\b(titles?|headlines?|slogans?|lettering|words|text)\b", re.I),                       # 標題、標語、字
 ]
 
-PANEL_KEYS = {"slot", "id", "shot", "angle", "location", "scene", "characters", "objects", "sfx", "bubbles", "seeds", "effect", "border"}
+PANEL_KEYS = {"slot", "id", "shot", "angle", "location", "scene", "characters", "objects", "sfx", "bubbles", "seeds", "effect", "border", "prompt"}
 CHAR_KEYS = {"id", "outfit", "pose", "expression", "box", "extra"}   # extra：臨時角色旗標（D9）
 BUBBLE_KEYS = {"kind", "speaker", "text", "anchor", "offscreen"}
 

@@ -258,3 +258,8 @@ a.t2c-tab, .t2c-comic-tabs .tab { text-decoration: none; }
 
 /* 設定頁「模型」分頁（F7）：下載進度 */
 .t2c-dlbar { width: min(220px, 100%); height: 0.9em; }
+
+/* 出圖分頁「這一格的提示詞」（1.23.0） */
+.pn-prompt > summary { cursor: pointer; font-size: 0.9em; }
+.pn-prompt-text { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.pn-prompt-text[readonly] { opacity: 0.85; }

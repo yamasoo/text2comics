@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from t2c import stale  # noqa: E402
+from t2c import comfy, settings, stale  # noqa: E402
 from t2c.compile import CompileError  # noqa: E402
 from t2c.project import Project, ProjectError  # noqa: E402
 
@@ -38,12 +38,21 @@ def main(argv=None):
     ap.add_argument("--chapters", help="只處理這幾章，逗號分隔（例：1,2）；省略＝全部章節")
     ap.add_argument("--force", action="store_true", help="已經有指紋檔的格也重寫")
     ap.add_argument("--dry-run", action="store_true", help="只印要做什麼，不寫檔")
+    ap.add_argument("--profile", help="出圖 profile（決定指紋的提示詞格式，MOSS／Anima）；省略用 project.yaml 的 comfy_profile，再沒有就 comfy.default_profile")
+    ap.add_argument("--config", help="指定 config.json")
     args = ap.parse_args(argv)
 
     try:
         chapters = parse_chapters(args.chapters)
         project = Project(args.project)
-        summary = stale.backfill(project, chapters=chapters, force=args.force, dry_run=args.dry_run)
+        profile = None
+        try:                                          # P3：讀不到設定就照 MOSS 記（和 1.23.0 以前一樣）
+            cfg = settings.load(args.config, root=ROOT)
+            profile = comfy.resolve_profile(cfg, name=args.profile, project_config=project.config)
+        except (comfy.ComfyError, FileNotFoundError) as error:
+            if args.profile:
+                raise ValueError(str(error))
+        summary = stale.backfill(project, chapters=chapters, force=args.force, dry_run=args.dry_run, profile=profile)
     except (ProjectError, CompileError, ValueError) as error:
         print("錯誤：%s" % error, file=sys.stderr)
         return 2

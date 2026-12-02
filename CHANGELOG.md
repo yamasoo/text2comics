@@ -1,5 +1,33 @@
 # 更新紀錄
 
+## 1.24.0 — 2026-12-02（P3：Anima 專用的提示詞格式）
+
+- **Anima 不再收 MOSS 的 JSON**：出圖 profile 是 Anima 時，送出的正向提示詞改成「標籤＋自然語言」（`t2c/promptfmt.py`，核心，只用標準函式庫）：
+  1. 前綴標籤＋人數標籤：`masterpiece, best quality, score_7, safe, monochrome, greyscale, manga, screentone, 1girl, 1boy.`（沒有人＝`no humans`）
+  2. 整格描述（和 MOSS 的 `summary.caption` 同一段）
+  3. 每個角色一行：`Left side of the image: 1girl, <外觀>, <服裝>. <姿勢>. Facial expression: <表情>.`——位置由比例框中心換算成左／中／右、上／下；外觀與服裝**逐字**取自視覺聖經（和 MOSS 同一套按鏡頭選段，規則 3）
+  4. 物件與（`sfx_mode: moss` 時的）狀聲詞各一行
+  `compile_panel` 產生 MOSS doc 時多記 `subjects`（比例框＋外觀段原文）與 `caption`；`compile.apply_format(job, profile)` 依 profile 換格式（可以來回換）。出圖（`render.render_jobs`、定裝圖 `bible`、`tools/panels.py`）、出圖分頁、過期清單、補記指紋都走它。
+- **profile 新欄位**（`config.json` 的 `comfy.profiles.<名稱>`）：`prompt_format`（`auto`／`moss`／`anima`，預設 `auto`＝跟著 `kind`）、`anima_tags`（Anima 的前綴標籤，留空＝上面那串）。格式是 anima 而 `negative` 留空時，用 Anima 的預設負向 `worst quality, low quality, score_1, score_2, score_3, artist name`（專案的 `negative` 仍然優先）。設定檢查擋不認得的 `prompt_format`、非字串的 `anima_tags`。
+- **設定頁**（ComfyUI 出圖 → 每組 profile 卡）：「提示詞格式」下拉與一行說明；格式是 anima 時多「Anima 前綴標籤」（有標籤補全，畫師寫 `@名字`），negative 的 placeholder 顯示 Anima 的預設負向。預設值由 `GET /api/settings` 的 `prompt_formats` 給。
+- **出圖分頁的提示詞區塊**：顯示轉換後、真的會送出的內容，上面一行多「格式：MOSS 的 JSON／Anima 的標籤＋句子」；「追加：正向」在 Anima 是另起一行接在最後；整段取代照原文送出（只有 MOSS 在不是 JSON 時提醒）。拿掉 1.23.0 的「Anima 收到 JSON」提醒。`GET／POST /api/chapter/panel_prompt` 多回 `format`。
+- **過期**：出圖指紋多 `format`（MOSS 是空字串，舊指紋沒有這個鍵也一樣 → **MOSS 畫的圖不受影響**；Anima 是 `anima|<前綴標籤指紋>` → **1.23.0 以前用 Anima 畫的圖會列成過期**，理由「提示詞格式換了（MOSS 的 JSON → Anima 的標籤＋句子）」；改前綴標籤也會過期）。過期清單（出圖分頁、聖經頁的過期清單、只重畫過期格）用這部作品的 profile 比對；`stale.chapter`／`project_chapters`／`backfill` 多 `profile` 參數，`tools/fingerprints.py` 多 `--profile`、`--config`。
+- **順手修**：`tools/panels.py` 出圖時的負向改用 `final_negative()`（1.23.0 漏了，命令列出圖不會套格子的 `negative_add`／`negative_replace`）。
+- **決策 D29**；計畫加 P3。
+- **測試**：`tests/test_prompt_format.py`（35 項：格式選擇、profile 預設負向與欄位檢查、Anima 內容的形狀、外觀逐字、沒有人、位置換算、人數標籤、自訂前綴與 @畫師、追加與取代、換回 MOSS 一字不差、MOSS 預設不變、工作檔不存提示詞全文、Anima 舊圖過期而 MOSS 不過期、前綴標籤改了會過期、補記指紋記格式、出圖真的送出 Anima 文字與預設負向、API 顯示轉換後的內容、出圖分頁與過期清單照專案的 profile、設定頁預設值、介面接線、核心只用標準函式庫）。`python -m pytest tests` → **806 passed、2 skipped**（雲端；範例的 Anima 圖這次有帶上，所以少一個 skip）。瀏覽器（Playwright，真的 `app.py`）：Anima profile 的提示詞區塊顯示標籤＋句子、MOSS 顯示 JSON、Anima 舊圖標「過期」、設定頁改前綴標籤與格式再存檔，沒有 JS 錯誤。
+- **要同步 t2vn**：`t2c/promptfmt.py`（新檔）、`compile.py`、`comfy.py`、`render.py`、`stale.py`、`settings.py`、`bible.py` 是核心，提交後跑 `tools/sync_t2c.py`。t2vn 自己的出圖呼叫若不經過 `render.render_jobs`，要在它的對話補 `compile.apply_format`。
+
+## 1.23.0 — 2026-12-02（出圖分頁：看得到、改得了每一格的提示詞；按鈕簡化成「畫到 N 張／再加 N 張」）
+
+- **每一格的提示詞**（`web/static/panels.js`）：出圖分頁每格卡片底下多一個「提示詞」區塊——**用目前選的 profile 實際會送給 ComfyUI 的**正向（MOSS 的 JSON 排版顯示）與負向提示詞（唯讀）；「追加：正向」「追加：負向」接在自動產生的後面；「整段取代（進階）」可以整段改寫（「複製自動產生的」當起點）。「存這一格的提示詞」寫進分鏡那一格的新欄位 `prompt`（`add`、`negative_add`、`replace`、`negative_replace`），之後「畫到」「再加」都用新的；「還原成自動產生的」清掉。有修改的格標「已手動修改」。
+- **改了提示詞會列成過期**：出圖指紋多 `prompt_edit`、`negative` 兩個鍵（沒改是空字串，舊的指紋沒有這兩個鍵也當空字串，**舊圖不會因為升級變過期**）；過期原因寫「這一格的提示詞手動改了」「這一格的負向提示詞手動改了」。
+- **核心**（`t2c/compile.py`）：`prompt_edit()` 檢查欄位（只收四個鍵、值要是文字，錯了是編譯錯誤）；`add` 接在 `summary.caption` 後面，JSON 結構與角色框不變；`replace` 原樣送出、優先於 `add`；job 多 `auto_prompt`（自動產生的那份）與 `prompt_edit`。`final_negative()`：專案的 `negative`（沒有就用 profile 的）再套 `negative_add`／`negative_replace`，出圖（`t2c/render.py`）和介面顯示用同一個函式。改編流程的 LLM 不能寫 `prompt`（`adapt.PANEL_FIELDS` 沒有它）。
+- **API**：`GET／POST /api/chapter/panel_prompt`（實際送出的、自動產生的、手動修改、尺寸、seed、提醒；整段取代不是 JSON 而 profile 是 MOSS 時提醒）；`/api/chapter/panels` 每格多 `prompt_edit`。
+- **出圖按鈕只剩兩種**：「**畫到 N 張**」（固定的前 N 個 seed，已經有的跳過；以前叫「補這一格／補第 N 頁」）與「**再加 N 張**」（一定多畫新的；以前叫「加畫一張／各加畫 N 張」）。整章按鈕改名「整章出圖（每格畫到候選張數）」；格子卡片拿掉重複的「補這一頁」。行為沒變，只是名字對上實際做的事。
+- **發現**：Anima profile 收到的是和 MOSS 一樣的 JSON 原文（`comfy.prepare` 直接塞進文字框），提示詞區塊會提醒；要不要改成 Anima 的寫法，看過實際送出的內容再決定。
+- **計畫**：V2 參考圖探勘、V5 參考圖落地取消（使用者 12-02：意義不大，決策 D28）。
+- **測試**：`tests/test_panel_prompt.py`（14 項：追加、取代、負向基底退回 profile、錯誤欄位、空白忽略、改了變過期、舊指紋不變過期、出圖真的送出改過的、LLM 不能寫、API 讀寫清空與錯誤、介面接線）；`tests/test_ui.py` 的出圖分頁測試改成新按鈕名稱並確認舊名稱拿掉了。`python -m pytest tests` → **770 passed、3 skipped**（雲端）。瀏覽器實際走過：展開提示詞 → 追加正負向 → 存 → 標「已手動修改」與「過期」、送出的內容對 → 還原，沒有 JS 錯誤。
+
 ## 1.22.1 — 2026-12-02（R2：提示詞與介面文件；順手修正翻頁的奇偶）
 
 - **修：改編規劃把翻頁的奇偶寫反了**（`t2c/prompts.py` 規則 3）。右翻（右綴じ）的書第 1 頁是左頁，之後右頁是偶數頁、左頁是奇數頁，所以**翻頁前是奇數頁（左頁）**、翻頁後是偶數頁（右頁）。1.17.0–1.22.0 的提示詞寫成「偶數頁是左頁（翻頁前）」，和頁面分頁的雙頁攤開預覽相反（預覽一直是對的）。一併改正 `t2c/data/pages.json` 的 `turn` 說明、版型庫的翻頁標籤（`web/static/layouts.js`：翻頁前＝奇數頁・左頁）與 `docs/02_資料格式.md`。新測試 `tests/test_page_parity.py` 檢查這四處一致（舊文字會失敗）。模板的 `turn` 值本身沒變（`2hb` 仍是 before，`1`、`3c`、`4b` 仍是 after），只是提示詞告訴模型的頁碼對了。

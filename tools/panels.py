@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from t2c import comfy, settings  # noqa: E402
-from t2c.compile import CompileError, compile_chapter, save_job  # noqa: E402
+from t2c.compile import CompileError, apply_formats, compile_chapter, final_negative, save_job  # noqa: E402
 from t2c.project import Project, ProjectError  # noqa: E402
 
 
@@ -49,15 +49,22 @@ def main(argv=None):
 
     chapter = "ch%03d" % args.chapter
     build = project.out_dir("build", chapter)
+    try:                                             # P3：指紋要記這部作品出圖用的提示詞格式（MOSS／Anima）
+        cfg = settings.load(args.config, root=ROOT)
+        profile = comfy.resolve_profile(cfg, name=args.profile, project_config=project.config)
+    except (comfy.ComfyError, FileNotFoundError, ValueError) as error:
+        if args.render:
+            print("錯誤：%s" % error, file=sys.stderr)
+            return 2
+        cfg, profile = None, None
+    apply_formats(jobs, profile)
     for job in jobs:
         save_job(build, job)
     print("已編譯 %d 格 → %s" % (len(jobs), build))
     if not args.render:
         return 0
 
-    cfg = settings.load(args.config, root=ROOT)
     try:
-        profile = comfy.resolve_profile(cfg, name=args.profile, project_config=project.config)
         workflow = comfy.load_workflow(profile["workflow"])
         default_profile = comfy.default_profile_name(cfg)
         preset_name, preset, default_preset = comfy.resolve_preset(profile, args.preset)
@@ -71,7 +78,7 @@ def main(argv=None):
     if only and not any(job["run_seeds"] for job in jobs):
         print("錯誤：--seed %s 不在這些格的 seeds 裡" % "、".join(str(s) for s in sorted(only)), file=sys.stderr)
         return 2
-    print("出圖 profile：%s（%s，%s）" % (profile["name"], profile["kind"], profile["workflow"].name))
+    print("出圖 profile：%s（%s，%s；提示詞格式 %s）" % (profile["name"], profile["kind"], profile["workflow"].name, profile.get("format", "moss")))
     if preset_name:
         print("出圖預設：%s%s" % (preset_name, "（LoRA %s）" % preset["lora"] if preset and preset.get("lora") else ""))
     renders = project.out_dir("renders", chapter)
@@ -84,7 +91,7 @@ def main(argv=None):
             if target.exists() and not args.force:
                 print("[%d/%d] 略過（已存在）%s" % (done, total, target.name))
                 continue
-            negative = job.get("negative") or profile.get("negative") or ""
+            negative = final_negative(job, profile)
             wf, out_id = comfy.prepare(workflow, job["prompt"], negative, seed, job["width"], job["height"],
                                        models=profile.get("models"), prefix="text2comics/%s" % chapter, preset=preset,
                                        loras=profile.get("loras"), profile_name=profile["name"])

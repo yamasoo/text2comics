@@ -39,6 +39,16 @@ def config():
         raise ApiError(400, "讀不到工具設定：%s" % error, "no_config")
 
 
+def project_profile(proj, cfg=None):
+    """這部作品出圖用的 profile（project.yaml 的 comfy_profile → config.json 的 default_profile）。
+    過期清單用它決定提示詞格式（P3）；設定讀不到或 profile 壞了就回 None（照 MOSS 比對），不讓清單整個失敗。"""
+    try:
+        cfg = cfg if cfg is not None else settings.load(root=ROOT)
+        return comfy.resolve_profile(cfg, project_config=proj.config)
+    except (FileNotFoundError, ValueError, comfy.ComfyError):
+        return None
+
+
 def project(path):
     with guard("bad_project"):
         return workspace.open_project(path)

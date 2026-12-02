@@ -15,6 +15,7 @@ import json
 from . import compose, look
 
 SECTION_TEXT = look.SECTION_TEXT
+FORMAT_TEXT = {"": "MOSS 的 JSON", "anima": "Anima 的標籤＋句子"}
 OUTFIT_TEXT = look.OUTFIT_TEXT
 
 
@@ -78,17 +79,32 @@ def compare(old, new):
             level = "warn" if source in ("head", "look_en") else "ok"
             out.append({"source": source, "level": level,
                         "message": "角色「%s」的%s改了" % (cid, _part_text(source))})
+    if (old.get("format") or "") != (new.get("format") or ""):
+        now = (new.get("format") or "").split("|")[0]
+        was = (old.get("format") or "").split("|")[0]
+        if now == was:
+            message = "Anima 的前綴標籤改了"
+        else:
+            message = "提示詞格式換了（%s → %s）" % (FORMAT_TEXT.get(was, was), FORMAT_TEXT.get(now, now))
+        out.append({"source": "format", "level": "ok", "message": message})
+    if (old.get("prompt_edit") or "") != (new.get("prompt_edit") or ""):
+        out.append({"source": "prompt_edit", "level": "ok", "message": "這一格的提示詞手動改了"})
+    if (old.get("negative") or "") != (new.get("negative") or ""):
+        out.append({"source": "negative", "level": "ok", "message": "這一格的負向提示詞手動改了"})
     if not out and old.get("prompt") != new.get("prompt"):
         out.append({"source": "prompt", "level": "ok", "message": "分鏡或台詞改了，提示詞跟著變"})
     return out
 
 
-def chapter(project, chapter_no, jobs=None):
+def chapter(project, chapter_no, jobs=None, profile=None):
     """這一章過期的格：
     [{"id", "page", "slot", "shot", "files", "reasons": [{"source", "level", "message"}]}]。
-    jobs 可以傳已經編好的（compile_chapter 的結果），省一次重算。"""
-    from .compile import compile_chapter
+    jobs 可以傳已經編好的（compile_chapter 的結果），省一次重算。
+    profile：這一章出圖用的 profile（comfy.resolve_profile）；決定拿哪一種提示詞格式比對（P3），None＝MOSS。"""
+    from .compile import apply_formats, compile_chapter
     jobs = jobs if jobs is not None else compile_chapter(project, project.load_storyboard(chapter_no))
+    if profile is not None:
+        apply_formats(jobs, profile)
     seen = stored(project, chapter_no)
     out = []
     for job in jobs:
@@ -113,20 +129,20 @@ def _storyboard_chapters(project, chapters=None):
     return sorted(int(p.stem[2:]) for p in folder.glob("ch*.json") if p.stem[2:].isdigit())
 
 
-def backfill(project, chapters=None, force=False, dry_run=False):
+def backfill(project, chapters=None, force=False, dry_run=False, profile=None):
     """一次性補記指紋（微7-6）：舊專案已經畫好的圖沒有 build/<章>/<格>.prompt.json，這裡用現在的卡片補出來，
     過期清單（chapter）才會對那些格有意義。
 
     只補「磁碟上有候選圖（compose.candidates）而且還沒有指紋檔」的格；探索用的格不補（沒有卡片，
     過期清單本來就不列它們）。force＝已經有指紋檔的格也重寫；dry_run＝只算不寫。
-    chapters＝只處理這幾章（None＝storyboard 裡的全部章）。
+    chapters＝只處理這幾章（None＝storyboard 裡的全部章）。profile＝出圖用的 profile（決定指紋的提示詞格式，P3；None＝MOSS）。
     回傳給 CLI 直接印的摘要：{"chapters": [{"chapter", "added", "skipped", "dry_run"}], "added", "skipped"}。
     """
-    from .compile import compile_chapter, save_job
+    from .compile import apply_formats, compile_chapter, save_job
     out = []
     added_total = skipped_total = 0
     for number in _storyboard_chapters(project, chapters):
-        jobs = compile_chapter(project, project.load_storyboard(number))
+        jobs = apply_formats(compile_chapter(project, project.load_storyboard(number)), profile)
         folder = build_dir(project, number)
         added = skipped = 0
         for job in jobs:
@@ -146,7 +162,7 @@ def backfill(project, chapters=None, force=False, dry_run=False):
     return {"chapters": out, "added": added_total, "skipped": skipped_total}
 
 
-def project_chapters(project, limit=None):
+def project_chapters(project, limit=None, profile=None):
     """整部專案過期的格，依章分組：[{"chapter", "title", "panels": […], "count": n}]（只列有過期的章）。"""
     folder = project.root / "storyboard"
     numbers = sorted(int(p.stem[2:]) for p in folder.glob("ch*.json") if p.stem[2:].isdigit())
@@ -155,7 +171,7 @@ def project_chapters(project, limit=None):
     out = []
     for n in numbers:
         try:
-            panels = chapter(project, n)
+            panels = chapter(project, n, profile=profile)
         except Exception as error:                     # 分鏡壞掉不要讓整份清單消失
             out.append({"chapter": n, "title": "", "panels": [], "count": 0, "error": str(error)})
             continue

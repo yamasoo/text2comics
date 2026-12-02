@@ -356,7 +356,7 @@ def render_task(job, root, n, page=None, panel=None, more=0, seed=None, preset=N
         use_candidates = candidates if (candidates and not more and seed is None) else None
         jobs = render.chapter_jobs(proj, n, page=page, panel=panel, candidates=use_candidates)
         if stale_only:                   # 只留過期的格（t2c/stale.py）
-            wanted = {row["id"] for row in stale.chapter(proj, n)}
+            wanted = {row["id"] for row in stale.chapter(proj, n, profile=prof)}
             jobs = [j for j in jobs if j["id"] in wanted]
         chosen, _, default = render.resolve_preset(cfg, preset, prof)
         explicit_add = bool(more) or seed is not None      # 呼叫端明確要加畫／指定 seed：照他的意思

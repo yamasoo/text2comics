@@ -9,7 +9,7 @@ from t2c import bible, bible_check, look, stale
 from t2c.project import ID_RE, ProjectError, read_front_matter
 from t2c.script import Issue, errors
 
-from .common import body_project, guard
+from .common import body_project, guard, project_profile
 from .common import chapter as chapter_no
 from .common import project as open_project
 
@@ -228,7 +228,7 @@ def pick(body: dict = Body(...)):
 
 def _chapter_stale(proj, n):
     """一章的過期清單：{"chapter", "title", "panels", "count"}。沒有過期的格也回傳（count 0）。"""
-    panels = stale.chapter(proj, n)
+    panels = stale.chapter(proj, n, profile=project_profile(proj))
     try:
         title = str(proj.load_storyboard(n).get("title") or "")
     except ProjectError:                       # 分鏡讀不懂：還能列出過期的格（標題空白）
@@ -248,5 +248,5 @@ def stale_list(project: str = "", chapter: str = Query("")):
         if str(chapter or "").strip():
             rows = [_chapter_stale(proj, chapter_no(chapter))]
         else:
-            rows = stale.project_chapters(proj)
+            rows = stale.project_chapters(proj, profile=project_profile(proj))
     return {"chapters": rows, "total": sum(row["count"] for row in rows)}

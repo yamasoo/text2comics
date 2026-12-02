@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body
 
 from fekit import ApiError
 
-from t2c import comfy, llm, settings, tagcomplete
+from t2c import comfy, llm, promptfmt, settings, tagcomplete
 
 from .common import ROOT, guard
 
@@ -66,6 +66,9 @@ def _payload(cfg):
     return {"path": str(path), "writable": list(settings.WRITABLE), "settings": _public(cfg),
             "keys": _key_status(cfg), "keyring": _keyring_status(), "stages": list(settings.STAGES),
             "tagcomplete_resolved": {"tag_csv": t_path, "tag_zh_csv": z_path},
+            # P3：profile 的提示詞格式與 Anima 的預設（設定頁的下拉與 placeholder）
+            "prompt_formats": {"choices": list(promptfmt.FORMAT_CHOICES), "anima_tags": promptfmt.ANIMA_TAGS,
+                               "anima_negative": promptfmt.ANIMA_NEGATIVE},
             "backup": str(path.with_name(path.name + ".bak"))}
 
 
